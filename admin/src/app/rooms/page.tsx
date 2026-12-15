@@ -508,7 +508,6 @@ export default function RoomsPage() {
                       >
                         {room.name}
                       </h2>
-                      <div className="cell-secondary">/{room.slug}</div>
                     </div>
                     <RoomVisibilityBadge isPublished={room.isPublished} />
                   </div>
@@ -721,7 +720,7 @@ export default function RoomsPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="modal-body" noValidate>
-              <div className="form-grid-2">
+              <div className="">
                 <div className="field">
                   <label htmlFor="rm-name" className="field__label">
                     Room Name *
@@ -744,21 +743,6 @@ export default function RoomsPage() {
                         );
                       }
                     }}
-                    required
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="rm-slug" className="field__label">
-                    URL Slug *
-                  </label>
-                  <input
-                    id="rm-slug"
-                    type="text"
-                    className="input"
-                    placeholder="hotel-ramodhya-executive-room"
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
                     required
                   />
                 </div>
@@ -850,7 +834,7 @@ export default function RoomsPage() {
                 </div>
               </div>
 
-              <div className="form-grid-2">
+              <div className="">
                 <div className="field">
                   <label htmlFor="rm-beds" className="field__label">
                     Bed Details
@@ -863,41 +847,11 @@ export default function RoomsPage() {
                     onChange={(e) => setBedDetails(e.target.value)}
                   />
                 </div>
-
-                <div className="field">
-                  <label htmlFor="rm-visibility" className="field__label">
-                    Website Visibility
-                  </label>
-                  <select
-                    id="rm-visibility"
-                    className="select"
-                    value={isPublished ? "published" : "hidden"}
-                    onChange={(e) =>
-                      setIsPublished(e.target.value === "published")
-                    }
-                  >
-                    <option value="published">Published (Visible on site)</option>
-                    <option value="hidden">Hidden (Bookings preserved)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="field">
-                <label htmlFor="rm-summary" className="field__label">
-                  Short Summary (Room Card)
-                </label>
-                <input
-                  id="rm-summary"
-                  type="text"
-                  className="input"
-                  value={shortSummary}
-                  onChange={(e) => setShortSummary(e.target.value)}
-                />
               </div>
 
               <div className="field">
                 <label htmlFor="rm-desc" className="field__label">
-                  Full Description
+                  Description
                 </label>
                 <textarea
                   id="rm-desc"
@@ -909,7 +863,7 @@ export default function RoomsPage() {
 
               <div className="field">
                 <label htmlFor="rm-features" className="field__label">
-                  Room-Specific Amenities (one per line or comma-separated)
+                  Room-Specific Amenities
                 </label>
                 <textarea
                   id="rm-features"
@@ -1134,7 +1088,7 @@ export default function RoomsPage() {
                 </div>
               </div>
 
-              <div className="form-grid-2">
+              <div className="">
                 <div className="field">
                   <label htmlFor="tf-active" className="field__label">
                     Plan Status
@@ -1149,21 +1103,6 @@ export default function RoomsPage() {
                   >
                     <option value="active">Active (Selectable by guests)</option>
                     <option value="inactive">Inactive (Hidden from guests)</option>
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="tf-default" className="field__label">
-                    Default Selection
-                  </label>
-                  <select
-                    id="tf-default"
-                    className="select"
-                    value={tariffDefault ? "yes" : "no"}
-                    onChange={(e) => setTariffDefault(e.target.value === "yes")}
-                  >
-                    <option value="no">Standard option</option>
-                    <option value="yes">Default preselected plan</option>
                   </select>
                 </div>
               </div>

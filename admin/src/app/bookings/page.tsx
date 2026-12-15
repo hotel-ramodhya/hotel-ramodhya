@@ -28,7 +28,7 @@ function BookingsContent() {
   const initialScope =
     (searchParams.get("filter") as QuickScopeFilter) || "all";
   const initialStatus =
-  (searchParams.get("status") as BookingStayStatus | "all") || "all";
+    (searchParams.get("status") as BookingStayStatus | "all") || "all";
   const paramBookingId = searchParams.get("bookingId");
 
   const [search, setSearch] = useState("");
@@ -42,13 +42,13 @@ function BookingsContent() {
   const [dateFilter, setDateFilter] = useState("");
   const [roomFilter, setRoomFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<BookingStayStatus | "all">(
-        initialStatus === "upcoming" ||
-          initialStatus === "in_stay" ||
-          initialStatus === "past_stay" ||
-          initialStatus === "cancelled"
-          ? (initialStatus as BookingStayStatus)
-          : "all"
-      );
+    initialStatus === "upcoming" ||
+      initialStatus === "in_home" ||
+      initialStatus === "departured" ||
+      initialStatus === "cancelled"
+      ? (initialStatus as BookingStayStatus)
+      : "all"
+  );
   const [page, setPage] = useState(1);
 
   const [items, setItems] = useState<Booking[]>([]);
@@ -159,305 +159,235 @@ function BookingsContent() {
       ) : null}
 
       {error ? (
-          <div
-            className="alert alert--error"
-            role="alert"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
+        <div
+          className="alert alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={loading}
+            onClick={() => void loadBookings()}
           >
-            <span>{error}</span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              disabled={loading}
-              onClick={() => void loadBookings()}
-            >
-              {loading ? "Retrying..." : "Retry"}
-            </button>
-          </div>
+            {loading ? "Retrying..." : "Retry"}
+          </button>
+        </div>
       ) : null}
 
-          <section className="filter-bar" aria-label="Filter bookings">
-            <div className="field">
-              <label htmlFor="bk-search" className="field__label">
-                Search Guest or Ref
-              </label>
-              <div className="search-input-wrap">
-                <span className="search-input-wrap__icon">
-                  <SearchIcon />
-                </span>
-                <input
-                  id="bk-search"
-                  type="search"
-                  className="input"
-                  placeholder="Name, phone, or HR-1001"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="field">
-              <label htmlFor="bk-scope" className="field__label">
-                Schedule View
-              </label>
-              <select
-                id="bk-scope"
-                className="select"
-                value={scopeFilter}
-                onChange={(e) => {
-                  setScopeFilter(e.target.value as QuickScopeFilter);
-                  setPage(1);
-                }}
-              >
-                <option value="all">All Dates</option>
-                <option value="arrivals_today">Arrivals Today</option>
-                <option value="departures_today">Departures Today</option>
-                <option value="upcoming">Upcoming Confirmed</option>
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="bk-date" className="field__label">
-                Date
-              </label>
-              <input
-                id="bk-date"
-                type="date"
-                className="input"
-                value={dateFilter}
-                onChange={(e) => {
-                  setDateFilter(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="bk-room-filter" className="field__label">
-                Room Type
-              </label>
-              <select
-                id="bk-room-filter"
-                className="select"
-                value={roomFilter}
-                onChange={(e) => {
-                  setRoomFilter(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="all">All Room Types</option>
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="bk-status-filter" className="field__label">
-                Status
-              </label>
-              <select
-                id="bk-status-filter"
-                className="select"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as BookingStayStatus | "all");
-                  setPage(1);
-                }}
-              >
-                <option value="all">All Statuses</option>
-                <option value="upcoming">Upcoming</option>
-                <option value="in_stay">In Stay</option>
-                <option value="past_stay">Past Stay</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-          </section>
-
-          {hasActiveFilters ? (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
+      <section className="filter-bar" aria-label="Filter bookings">
+        <div className="field">
+          <label htmlFor="bk-search" className="field__label">
+            Search Guest or Ref
+          </label>
+          <div className="search-input-wrap">
+            <span className="search-input-wrap__icon">
+              <SearchIcon />
+            </span>
+            <input
+              id="bk-search"
+              type="search"
+              className="input"
+              placeholder="Name, phone, or HR-1001"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
               }}
-            >
-              <span className="panel__sub">
-                Showing {pagination.total} matching booking(s)
-              </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={clearFilters}
-              >
-                Clear Filters
-              </button>
-            </div>
-          ) : null}
+            />
+          </div>
+        </div>
 
-          <section className="panel" aria-label="Bookings list">
+        <div className="field">
+          <label htmlFor="bk-scope" className="field__label">
+            Schedule View
+          </label>
+          <select
+            id="bk-scope"
+            className="select"
+            value={scopeFilter}
+            onChange={(e) => {
+              setScopeFilter(e.target.value as QuickScopeFilter);
+              setPage(1);
+            }}
+          >
+            <option value="all">All Dates</option>
+            <option value="arrivals_today">Arrivals Today</option>
+            <option value="departures_today">Departures Today</option>
+            <option value="upcoming">Upcoming Confirmed</option>
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="bk-date" className="field__label">
+            Date
+          </label>
+          <input
+            id="bk-date"
+            type="date"
+            className="input"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="bk-room-filter" className="field__label">
+            Room Type
+          </label>
+          <select
+            id="bk-room-filter"
+            className="select"
+            value={roomFilter}
+            onChange={(e) => {
+              setRoomFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All Room Types</option>
+            {rooms.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="bk-status-filter" className="field__label">
+            Status
+          </label>
+          <select
+            id="bk-status-filter"
+            className="select"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as BookingStayStatus | "all");
+              setPage(1);
+            }}
+          >
+            <option value="all">All Statuses</option>
+            <option value="upcoming">Upcoming</option>
+            <option value="in_home">In Home</option>
+            <option value="departured">Departured</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+      </section>
+
+      {hasActiveFilters ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span className="panel__sub">
+            Showing {pagination.total} matching booking(s)
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={clearFilters}
+          >
+            Clear Filters
+          </button>
+        </div>
+      ) : null}
+
+      <section className="panel" aria-label="Bookings list">
         {loading && !hasLoaded ? (
-              <SectionLoader label="Loading bookings..." rows={4} />
-            ) : items.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state__title">No matching bookings</div>
-                <p>
-                  Try adjusting your filters or create a new phone/walk-in booking.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="table-wrap desktop-table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Ref &amp; Guest</th>
-                        <th>Dates</th>
-                        <th>Room Type</th>
-                        <th>Qty</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((booking) => {
-                        const nights = calculateNights(
-                          booking.checkIn,
-                          booking.checkOut
-                        );
-                        return (
-                          <tr key={booking.id}>
-                            <td>
-                              <div className="cell-primary">
-                                {booking.guestName}
-                              </div>
-                              <div className="cell-secondary">
-                                {booking.reference} · {booking.phone}
-                              </div>
-                            </td>
-                            <td>
-                              <div>
-                                {formatShortDate(booking.checkIn)} –{" "}
-                                {formatShortDate(booking.checkOut)}
-                              </div>
-                              <div className="cell-secondary">
-                                {nights} {nights === 1 ? "night" : "nights"}
-                              </div>
-                            </td>
-                            <td>
-                              <div>{getRoomName(booking.roomTypeId)}</div>
-                              {booking.tariffSnapshot ? (
-                                <div className="cell-secondary">
-                                  {booking.tariffSnapshot.mealPlanCode} ·{" "}
-                                  {formatCurrencyINR(
-                                    booking.tariffSnapshot.nightlyRate
-                                  )}
-                                  /n
-                                </div>
-                              ) : null}
-                            </td>
-                            <td>{booking.quantity}</td>
-                            <td>
-                              <BookingStatusBadge stayStatus={booking.stayStatus} />
-                            </td>
-                            <td>
-                              <div className="row-actions">
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() => {
-                                    setActiveBooking(booking);
-                                    setActiveMode("view");
-                                  }}
-                                >
-                                  View
-                                </button>
-                                  {
-                                    booking.isEditable &&
-                                      booking.stayStatus !== "past_stay" &&
-                                      booking.stayStatus !== "cancelled" ? (
-                                      <button
-                                        type="button"
-                                        className="btn btn-outline btn-sm"
-                                        onClick={() => {
-                                          setActiveBooking(booking);
-                                          setActiveMode("edit");
-                                        }}
-                                      >
-                                        Edit Dates
-                                      </button>
-                                    ) : null
-                                  }
-                          </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="mobile-card-list">
+          <SectionLoader label="Loading bookings..." rows={4} />
+        ) : items.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-state__title">No matching bookings</div>
+            <p>
+              Try adjusting your filters or create a new phone/walk-in booking.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="table-wrap desktop-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Ref &amp; Guest</th>
+                    <th>Dates</th>
+                    <th>Room Type</th>
+                    <th>Rooms</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {items.map((booking) => {
                     const nights = calculateNights(
                       booking.checkIn,
                       booking.checkOut
                     );
                     return (
-                      <div key={booking.id} className="record-card">
-                        <div className="record-card__top">
+                      <tr key={booking.id}>
+                        <td>
+                          <div className="cell-primary">
+                            {booking.guestName}
+                          </div>
+                          <div className="cell-secondary">
+                            {booking.reference} · {booking.phone}
+                          </div>
+                        </td>
+                        <td>
                           <div>
-                            <div className="cell-primary">{booking.guestName}</div>
+                            {formatShortDate(booking.checkIn)} –{" "}
+                            {formatShortDate(booking.checkOut)}
+                          </div>
+                          <div className="cell-secondary">
+                            {nights} {nights === 1 ? "night" : "nights"}
+                          </div>
+                        </td>
+                        <td>
+                          <div>{getRoomName(booking.roomTypeId)}</div>
+                          {booking.tariffSnapshot ? (
                             <div className="cell-secondary">
-                              {booking.reference} · {booking.phone}
+                              {booking.tariffSnapshot.mealPlanCode} ·{" "}
+                              {formatCurrencyINR(
+                                booking.tariffSnapshot.nightlyRate
+                              )}
+                              /n
                             </div>
-                          </div>
+                          ) : null}
+                        </td>
+                        <td>{booking.quantity}</td>
+                        <td>
                           <BookingStatusBadge stayStatus={booking.stayStatus} />
-                        </div>
-
-                        <div className="record-card__meta">
-                          <div className="record-card__kv">
-                            <span className="record-card__k">Stay Dates</span>
-                            <span className="record-card__v">
-                              {formatShortDate(booking.checkIn)} –{" "}
-                              {formatShortDate(booking.checkOut)} ({nights}n)
-                            </span>
-                          </div>
-                          <div className="record-card__kv">
-                            <span className="record-card__k">Room &amp; Qty</span>
-                            <span className="record-card__v">
-                              {booking.quantity} × {getRoomName(booking.roomTypeId)}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="record-card__actions">
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={() => {
-                              setActiveBooking(booking);
-                              setActiveMode("view");
-                            }}
-                          >
-                            View Details
-                          </button>
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => {
+                                setActiveBooking(booking);
+                                setActiveMode("view");
+                              }}
+                            >
+                              View
+                            </button>
                             {
                               booking.isEditable &&
-                                booking.stayStatus !== "past_stay" &&
+                                booking.stayStatus !== "departured" &&
                                 booking.stayStatus !== "cancelled" ? (
                                 <button
                                   type="button"
@@ -471,75 +401,145 @@ function BookingsContent() {
                                 </button>
                               ) : null
                             }
-                    </div>
-                      </div>
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
-                </div>
+                </tbody>
+              </table>
+            </div>
 
-                {pagination.totalPages > 1 ? (
-                  <div className="pagination-bar">
-                    <span>
-                      Page {pagination.page} of {pagination.totalPages} (
-                      {pagination.total} total)
-                    </span>
-                    <div style={{ display: "flex", gap: 8 }}>
+            <div className="mobile-card-list">
+              {items.map((booking) => {
+                const nights = calculateNights(
+                  booking.checkIn,
+                  booking.checkOut
+                );
+                return (
+                  <div key={booking.id} className="record-card">
+                    <div className="record-card__top">
+                      <div>
+                        <div className="cell-primary">{booking.guestName}</div>
+                        <div className="cell-secondary">
+                          {booking.reference} · {booking.phone}
+                        </div>
+                      </div>
+                      <BookingStatusBadge stayStatus={booking.stayStatus} />
+                    </div>
+
+                    <div className="record-card__meta">
+                      <div className="record-card__kv">
+                        <span className="record-card__k">Stay Dates</span>
+                        <span className="record-card__v">
+                          {formatShortDate(booking.checkIn)} –{" "}
+                          {formatShortDate(booking.checkOut)} ({nights}n)
+                        </span>
+                      </div>
+                      <div className="record-card__kv">
+                        <span className="record-card__k">Room &amp; Qty</span>
+                        <span className="record-card__v">
+                          {booking.quantity} × {getRoomName(booking.roomTypeId)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="record-card__actions">
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        onClick={() => {
+                          setActiveBooking(booking);
+                          setActiveMode("view");
+                        }}
                       >
-                        Previous
+                        View Details
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={page >= pagination.totalPages}
-                        onClick={() =>
-                          setPage((p) => Math.min(pagination.totalPages, p + 1))
-                        }
-                      >
-                        Next
-                      </button>
+                      {
+                        booking.isEditable &&
+                          booking.stayStatus !== "departured" &&
+                          booking.stayStatus !== "cancelled" ? (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setActiveBooking(booking);
+                              setActiveMode("edit");
+                            }}
+                          >
+                            Edit Dates
+                          </button>
+                        ) : null
+                      }
                     </div>
                   </div>
-                ) : null}
-              </>
-            )}
-          </section>
+                );
+              })}
+            </div>
 
-          <BookingFormModal
-            open={createOpen}
-            defaults={createDefaults}
-            onClose={() => setCreateOpen(false)}
-            onCreated={(created) => {
-              setFeedback(
-                `Booking ${created.reference} confirmed for ${created.guestName}.`
-              );
-              void loadBookings();
-            }}
-          />
+            {pagination.totalPages > 1 ? (
+              <div className="pagination-bar">
+                <span>
+                  Page {pagination.page} of {pagination.totalPages} (
+                  {pagination.total} total)
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={page >= pagination.totalPages}
+                    onClick={() =>
+                      setPage((p) => Math.min(pagination.totalPages, p + 1))
+                    }
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </section>
 
-          <BookingDetailModal
-            booking={activeBooking}
-            initialMode={activeMode}
-            onClose={() => setActiveBooking(null)}
-            onUpdated={(msg) => {
-              setFeedback(msg);
-              void loadBookings();
-            }}
-          />
-        </>
-      );
+      <BookingFormModal
+        open={createOpen}
+        defaults={createDefaults}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created) => {
+          setFeedback(
+            `Booking ${created.reference} confirmed for ${created.guestName}.`
+          );
+          void loadBookings();
+        }}
+      />
+
+      <BookingDetailModal
+        booking={activeBooking}
+        initialMode={activeMode}
+        onClose={() => setActiveBooking(null)}
+        onUpdated={(msg) => {
+          setFeedback(msg);
+          void loadBookings();
+        }}
+      />
+    </>
+  );
 }
 
-      export default function BookingsPage() {
+export default function BookingsPage() {
   return (
-      <Suspense
-        fallback={<div className="panel panel__body">Loading bookings...</div>}
-      >
-        <BookingsContent />
-      </Suspense>
-      );
+    <Suspense
+      fallback={<div className="panel panel__body">Loading bookings...</div>}
+    >
+      <BookingsContent />
+    </Suspense>
+  );
 }

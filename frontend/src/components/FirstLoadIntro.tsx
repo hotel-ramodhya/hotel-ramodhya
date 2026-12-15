@@ -52,7 +52,6 @@ export default function FirstLoadIntro() {
         priority
         className="first-load-intro__logo"
       />
-      <span>Preparing your stay</span>
     </div>
   );
 }

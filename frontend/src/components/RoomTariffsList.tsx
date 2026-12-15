@@ -18,33 +18,36 @@ export default function RoomTariffsList({
           marginTop: "12px",
         }}
       >
-        {tariffs.map((plan) => (
-          <div
-            key={plan.id}
-            className="prose-card prose-card--soft"
-            style={{ padding: "18px" }}
-          >
+        {tariffs.map((plan) => {
+          return (
             <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                gap: "8px",
-                marginBottom: "8px",
-              }}
+              key={plan.id}
+              className="prose-card prose-card--soft"
+              style={{ padding: "18px" }}
             >
-              <strong style={{ color: "var(--ink-dark)" }}>{plan.label}</strong>
-              <span
+              <div
                 style={{
-                  fontWeight: 700,
-                  color: "var(--accent-text)",
-                  whiteSpace: "nowrap",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: "8px",
+                  marginBottom: "8px",
                 }}
               >
-                ₹{plan.nightlyRate.toLocaleString("en-IN")} / night
-              </span>
-            </div>
-            {plan.inclusions.length > 0 ? (
+                <strong style={{ color: "var(--ink-dark)" }}>{plan.label}</strong>
+                <span
+                  style={{
+                    fontWeight: 700,
+                    color: "var(--accent-text)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ₹{plan.nightlyRate.toLocaleString("en-IN")} / night
+                </span>
+              </div>
+
+              {/* Plans Includes */}
+              {/* {plan.inclusions.length > 0 ? (
               <ul
                 style={{
                   margin: 0,
@@ -57,9 +60,10 @@ export default function RoomTariffsList({
                   <li key={inc}>{inc}</li>
                 ))}
               </ul>
-            ) : null}
-          </div>
-        ))}
+            ) : null} */}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

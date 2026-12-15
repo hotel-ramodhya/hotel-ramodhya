@@ -300,171 +300,58 @@ export default function AttractionsPage() {
       ) : null}
 
       {error ? (
-          <div
-            className="alert alert--error"
-            role="alert"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
+        <div
+          className="alert alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={loading}
+            onClick={() => void loadAttractions()}
           >
-            <span>{error}</span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              disabled={loading}
-              onClick={() => void loadAttractions()}
-            >
-              {loading ? "Retrying..." : "Retry"}
-            </button>
-          </div>
+            {loading ? "Retrying..." : "Retry"}
+          </button>
+        </div>
       ) : null}
 
-          <section className="panel" aria-label="Attractions list">
+      <section className="panel" aria-label="Attractions list">
         {loading && !hasLoaded ? (
-              <SectionLoader label="Loading attractions..." rows={4} />
-            ) : items.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state__title">No attractions configured</div>
-                <p>
-                  Add temples, ghats, or transit hubs to show directions from Hotel
-                  Ramodhya.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="table-wrap desktop-table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Order</th>
-                        <th>Attraction</th>
-                        <th>Distance &amp; Directions</th>
-                        <th>Home</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item, idx) => (
-                        <tr key={item.id}>
-                          <td style={{ whiteSpace: "nowrap" }}>
-                            <OrderControls
-                              position={idx + 1}
-                              count={items.length}
-                              label={item.title}
-                              onMove={(direction) =>
-                                void handleMove(idx, direction)
-                              }
-                            />
-                          </td>
-                          <td>
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 10,
-                              }}
-                            >
-                              {item.image?.url ? (
-                                /* eslint-disable-next-line @next/next/no-img-element */
-                                <img
-                                  src={item.image.url}
-                                  alt=""
-                                  width={52}
-                                  height={38}
-                                  style={{
-                                    width: 52,
-                                    height: 38,
-                                    objectFit: "cover",
-                                    borderRadius: 4,
-                                    flexShrink: 0,
-                                  }}
-                                />
-                              ) : null}
-                              <div>
-                                <div className="cell-primary">{item.title}</div>
-                                <div className="cell-secondary">
-                                  {item.mapDestination || item.placeName}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="cell-primary">
-                              {item.roadDistanceKm !== null
-                                ? `Approx. ${item.roadDistanceKm} km`
-                                : "Distance not set"}
-                            </div>
-                            <div className="cell-secondary">
-                              <a
-                                href={buildDirectionsPreviewUrl(item)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ color: "var(--accent)", fontWeight: 600 }}
-                              >
-                                Test Directions &rarr;
-                              </a>
-                            </div>
-                          </td>
-                          <td>
-                            <span
-                              className={`badge ${item.showOnHome
-                                  ? "badge--confirmed"
-                                  : "badge--closed"
-                                }`}
-                            >
-                              {item.showOnHome ? "On Home" : "Attractions Page"}
-                            </span>
-                          </td>
-                          <td>
-                            <RoomVisibilityBadge isPublished={item.isPublished} />
-                          </td>
-                          <td>
-                            <RowActionsMenu
-                              label={item.title}
-                              items={[
-                                { label: "Edit", onSelect: () => openEdit(item) },
-                                {
-                                  label: item.isPublished ? "Hide" : "Publish",
-                                  onSelect: () =>
-                                    void handleToggleVisibility(item),
-                                },
-                                {
-                                  label: "Delete",
-                                  destructive: true,
-                                  onSelect: () => setConfirmDelete(item),
-                                },
-                              ]}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="mobile-card-list">
+          <SectionLoader label="Loading attractions..." rows={4} />
+        ) : items.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-state__title">No attractions configured</div>
+            <p>
+              Add temples, ghats, or transit hubs to show directions from Hotel
+              Ramodhya.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="table-wrap desktop-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Attraction</th>
+                    <th>Distance &amp; Directions</th>
+                    <th>Home</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {items.map((item, idx) => (
-                    <div key={item.id} className="record-card">
-                      <div className="record-card__top">
-                        <div>
-                          <div className="cell-primary">
-                            {item.title}
-                          </div>
-                          <div className="cell-secondary">
-                            {item.roadDistanceKm !== null
-                              ? `Approx. ${item.roadDistanceKm} km`
-                              : "Distance not set"}
-                          </div>
-                        </div>
-                        <RoomVisibilityBadge isPublished={item.isPublished} />
-                      </div>
-
-                      <div className="record-card__actions">
+                    <tr key={item.id}>
+                      <td style={{ whiteSpace: "nowrap" }}>
                         <OrderControls
                           position={idx + 1}
                           count={items.length}
@@ -473,6 +360,70 @@ export default function AttractionsPage() {
                             void handleMove(idx, direction)
                           }
                         />
+                      </td>
+                      <td>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 10,
+                          }}
+                        >
+                          {item.image?.url ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={item.image.url}
+                              alt=""
+                              width={52}
+                              height={38}
+                              style={{
+                                width: 52,
+                                height: 38,
+                                objectFit: "cover",
+                                borderRadius: 4,
+                                flexShrink: 0,
+                              }}
+                            />
+                          ) : null}
+                          <div>
+                            <div className="cell-primary">{item.title}</div>
+                            <div className="cell-secondary">
+                              {item.mapDestination || item.placeName}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-primary">
+                          {item.roadDistanceKm !== null
+                            ? `Approx. ${item.roadDistanceKm} km`
+                            : "Distance not set"}
+                        </div>
+                        <div className="cell-secondary">
+                          <a
+                            href={buildDirectionsPreviewUrl(item)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "var(--accent)", fontWeight: 600 }}
+                          >
+                            Test Directions &rarr;
+                          </a>
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${item.showOnHome
+                            ? "badge--confirmed"
+                            : "badge--closed"
+                            }`}
+                        >
+                          {item.showOnHome ? "On Home" : "Attractions Page"}
+                        </span>
+                      </td>
+                      <td>
+                        <RoomVisibilityBadge isPublished={item.isPublished} />
+                      </td>
+                      <td>
                         <RowActionsMenu
                           label={item.title}
                           items={[
@@ -489,270 +440,298 @@ export default function AttractionsPage() {
                             },
                           ]}
                         />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mobile-card-list">
+              {items.map((item, idx) => (
+                <div key={item.id} className="record-card">
+                  <div className="record-card__top">
+                    <div>
+                      <div className="cell-primary">
+                        {item.title}
+                      </div>
+                      <div className="cell-secondary">
+                        {item.roadDistanceKm !== null
+                          ? `Approx. ${item.roadDistanceKm} km`
+                          : "Distance not set"}
                       </div>
                     </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
-
-          {editor ? (
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onClick={(e) => {
-                if (e.target === e.currentTarget && !submitting) void closeEditor();
-              }}
-            >
-              <div
-                className="modal-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="attraction-editor-title"
-              >
-                <div className="modal-head">
-                  <h2 id="attraction-editor-title" className="modal-head__title">
-                    {editor.mode === "create"
-                      ? "Add Attraction"
-                      : "Edit Attraction"}
-                  </h2>
-                  <button
-                    type="button"
-                    className="modal-close-btn"
-                    aria-label="Close attraction editor"
-                    disabled={submitting}
-                    onClick={() => void closeEditor()}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="modal-body" noValidate>
-                  <div className="form-grid-2">
-                    <div className="field">
-                      <label htmlFor="att-title" className="field__label">
-                        Attraction Name *
-                      </label>
-                      <input
-                        id="att-title"
-                        type="text"
-                        className="input"
-                        placeholder="e.g. Shri Ram Mandir"
-                        value={title}
-                        onChange={(e) => {
-                          setTitle(e.target.value);
-                          if (modalError) setModalError(null);
-                        }}
-                        required
-                      />
-                    </div>
-
-                    <div className="field">
-                      <label htmlFor="att-subtitle" className="field__label">
-                        Location Label
-                      </label>
-                      <input
-                        id="att-subtitle"
-                        type="text"
-                        className="input"
-                        placeholder="Ram Path, Ayodhya"
-                        value={subtitle}
-                        onChange={(e) => setSubtitle(e.target.value)}
-                      />
-                    </div>
+                    <RoomVisibilityBadge isPublished={item.isPublished} />
                   </div>
 
-                  <div className="field">
-                    <label htmlFor="att-destination" className="field__label">
-                      Google Maps Destination (for Get Directions) *
-                    </label>
-                    <input
-                      id="att-destination"
-                      type="text"
-                      className="input"
-                      placeholder="e.g. Shri Ram Janmabhoomi Mandir, Ayodhya"
-                      value={mapDestination}
-                      onChange={(e) => {
-                        setMapDestination(e.target.value);
-                        if (modalError) setModalError(null);
-                      }}
+                  <div className="record-card__actions">
+                    <OrderControls
+                      position={idx + 1}
+                      count={items.length}
+                      label={item.title}
+                      onMove={(direction) =>
+                        void handleMove(idx, direction)
+                      }
                     />
-                    <span className="field__hint">
-                      Used as the destination from Hotel Ramodhya in Google Maps
-                      directions links.
-                    </span>
+                    <RowActionsMenu
+                      label={item.title}
+                      items={[
+                        { label: "Edit", onSelect: () => openEdit(item) },
+                        {
+                          label: item.isPublished ? "Hide" : "Publish",
+                          onSelect: () =>
+                            void handleToggleVisibility(item),
+                        },
+                        {
+                          label: "Delete",
+                          destructive: true,
+                          onSelect: () => setConfirmDelete(item),
+                        },
+                      ]}
+                    />
                   </div>
-
-                  <div className="form-grid-2">
-                    <div className="field">
-                      <label htmlFor="att-map-url" className="field__label">
-                        Google Maps Place Link (optional)
-                      </label>
-                      <input
-                        id="att-map-url"
-                        type="url"
-                        className="input"
-                        placeholder="https://maps.app.goo.gl/..."
-                        value={mapUrl}
-                        onChange={(e) => setMapUrl(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="field">
-                      <label htmlFor="att-distance" className="field__label">
-                        Verified Road Distance (km, optional)
-                      </label>
-                      <input
-                        id="att-distance"
-                        type="number"
-                        min={0}
-                        step={0.1}
-                        className="input"
-                        placeholder="Leave blank if unverified"
-                        value={roadDistanceInput}
-                        onChange={(e) => setRoadDistanceInput(e.target.value)}
-                      />
-                      <span className="field__hint">
-                        Approximate km is shown on the guest site only when entered.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="form-grid-2">
-                    <div className="field">
-                      <label htmlFor="att-visibility" className="field__label">
-                        Website Visibility
-                      </label>
-                      <select
-                        id="att-visibility"
-                        className="select"
-                        value={isPublished ? "published" : "hidden"}
-                        onChange={(e) =>
-                          setIsPublished(e.target.value === "published")
-                        }
-                      >
-                        <option value="published">Published (Visible on site)</option>
-                        <option value="hidden">Hidden from website</option>
-                      </select>
-                    </div>
-
-                    <div className="field">
-                      <label htmlFor="att-home" className="field__label">
-                        Home Page Highlight
-                      </label>
-                      <select
-                        id="att-home"
-                        className="select"
-                        value={showOnHome ? "yes" : "no"}
-                        onChange={(e) => setShowOnHome(e.target.value === "yes")}
-                      >
-                        <option value="no">Attractions page only</option>
-                        <option value="yes">Also show on Home page</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <SingleImageUploadField
-                    label="Attraction Photo"
-                    value={image}
-                    onChange={setImage}
-                    onTrackUpload={(publicId) =>
-                      pendingPublicIdsRef.current.add(publicId)
-                    }
-                    allowRemove
-                    defaultAlt={title || "Ayodhya landmark"}
-                  />
-
-                  {modalError ? (
-                    <div className="alert alert--error" role="alert">
-                      {modalError}
-                    </div>
-                  ) : null}
-
-                  <div className="modal-foot" style={{ margin: "0 -18px -18px" }}>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      disabled={submitting}
-                      onClick={() => void closeEditor()}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={submitting}
-                    >
-                      {submitting
-                        ? "Saving..."
-                        : editor.mode === "create"
-                          ? "Create Attraction"
-                          : "Save Attraction"}
-                    </button>
-                  </div>
-                </form>
-              </div>
+                </div>
+              ))}
             </div>
-          ) : null}
+          </>
+        )}
+      </section>
 
-          {confirmDelete ? (
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onClick={(e) => {
-                if (e.target === e.currentTarget && !submitting) {
-                  setConfirmDelete(null);
-                }
-              }}
-            >
-              <div
-                className="modal-dialog modal-dialog--sm"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="attraction-delete-title"
+      {editor ? (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) void closeEditor();
+          }}
+        >
+          <div
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="attraction-editor-title"
+          >
+            <div className="modal-head">
+              <h2 id="attraction-editor-title" className="modal-head__title">
+                {editor.mode === "create"
+                  ? "Add Attraction"
+                  : "Edit Attraction"}
+              </h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Close attraction editor"
+                disabled={submitting}
+                onClick={() => void closeEditor()}
               >
-                <div className="modal-head">
-                  <h2 id="attraction-delete-title" className="modal-head__title">
-                    Delete Attraction
-                  </h2>
-                  <button
-                    type="button"
-                    className="modal-close-btn"
-                    aria-label="Close delete confirmation"
-                    disabled={submitting}
-                    onClick={() => setConfirmDelete(null)}
-                  >
-                    <CloseIcon />
-                  </button>
+                <CloseIcon />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="modal-body" noValidate>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label htmlFor="att-title" className="field__label">
+                    Attraction Name *
+                  </label>
+                  <input
+                    id="att-title"
+                    type="text"
+                    className="input"
+                    placeholder="e.g. Shri Ram Mandir"
+                    value={title}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      if (modalError) setModalError(null);
+                    }}
+                    required
+                  />
                 </div>
-                <div className="modal-body">
-                  <p>
-                    Remove <strong>{confirmDelete.title}</strong> from nearby
-                    attractions?
-                  </p>
-                </div>
-                <div className="modal-foot">
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    disabled={submitting}
-                    onClick={() => setConfirmDelete(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-solid"
-                    disabled={submitting}
-                    onClick={() => void handleDelete()}
-                  >
-                    {submitting ? "Deleting..." : "Confirm Delete"}
-                  </button>
+
+                <div className="field">
+                  <label htmlFor="att-subtitle" className="field__label">
+                    Location Label
+                  </label>
+                  <input
+                    id="att-subtitle"
+                    type="text"
+                    className="input"
+                    placeholder="Ram Path, Ayodhya"
+                    value={subtitle}
+                    onChange={(e) => setSubtitle(e.target.value)}
+                  />
                 </div>
               </div>
+
+              <div className="form-grid-2">
+                <div className="field">
+                  <label htmlFor="att-map-url" className="field__label">
+                    Google Maps Place Link (optional)
+                  </label>
+                  <input
+                    id="att-map-url"
+                    type="url"
+                    className="input"
+                    placeholder="https://maps.app.goo.gl/..."
+                    value={mapUrl}
+                    onChange={(e) => setMapUrl(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="att-distance" className="field__label">
+                    Verified Road Distance (km, optional)
+                  </label>
+                  <input
+                    id="att-distance"
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    className="input"
+                    placeholder="Leave blank if unverified"
+                    value={roadDistanceInput}
+                    onChange={(e) => setRoadDistanceInput(e.target.value)}
+                  />
+                  <span className="field__hint">
+                    Approximate km is shown on the guest site only when entered.
+                  </span>
+                </div>
+              </div>
+
+              <div className="form-grid-2">
+                <div className="field">
+                  <label htmlFor="att-visibility" className="field__label">
+                    Website Visibility
+                  </label>
+                  <select
+                    id="att-visibility"
+                    className="select"
+                    value={isPublished ? "published" : "hidden"}
+                    onChange={(e) =>
+                      setIsPublished(e.target.value === "published")
+                    }
+                  >
+                    <option value="published">Published (Visible on site)</option>
+                    <option value="hidden">Hidden from website</option>
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="att-home" className="field__label">
+                    Home Page Highlight
+                  </label>
+                  <select
+                    id="att-home"
+                    className="select"
+                    value={showOnHome ? "yes" : "no"}
+                    onChange={(e) => setShowOnHome(e.target.value === "yes")}
+                  >
+                    <option value="no">Attractions page only</option>
+                    <option value="yes">Also show on Home page</option>
+                  </select>
+                </div>
+              </div>
+
+              <SingleImageUploadField
+                label="Attraction Photo"
+                value={image}
+                onChange={setImage}
+                onTrackUpload={(publicId) =>
+                  pendingPublicIdsRef.current.add(publicId)
+                }
+                allowRemove
+                defaultAlt={title || "Ayodhya landmark"}
+              />
+
+              {modalError ? (
+                <div className="alert alert--error" role="alert">
+                  {modalError}
+                </div>
+              ) : null}
+
+              <div className="modal-foot" style={{ margin: "0 -18px -18px" }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={submitting}
+                  onClick={() => void closeEditor()}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? "Saving..."
+                    : editor.mode === "create"
+                      ? "Create Attraction"
+                      : "Save Attraction"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmDelete ? (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setConfirmDelete(null);
+            }
+          }}
+        >
+          <div
+            className="modal-dialog modal-dialog--sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="attraction-delete-title"
+          >
+            <div className="modal-head">
+              <h2 id="attraction-delete-title" className="modal-head__title">
+                Delete Attraction
+              </h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Close delete confirmation"
+                disabled={submitting}
+                onClick={() => setConfirmDelete(null)}
+              >
+                <CloseIcon />
+              </button>
             </div>
-          ) : null}
-        </>
-      );
+            <div className="modal-body">
+              <p>
+                Remove <strong>{confirmDelete.title}</strong> from nearby
+                attractions?
+              </p>
+            </div>
+            <div className="modal-foot">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={submitting}
+                onClick={() => setConfirmDelete(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-solid"
+                disabled={submitting}
+                onClick={() => void handleDelete()}
+              >
+                {submitting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
 }

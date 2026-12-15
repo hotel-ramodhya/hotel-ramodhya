@@ -22,8 +22,8 @@ const kolkataDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
 
 export type BookingStayStatus =
   | "upcoming"
-  | "in_stay"
-  | "past_stay"
+  | "in_home"
+  | "departured"
   | "cancelled";
 
 export function getHotelTimeParts(now: Date = new Date()): {
@@ -94,14 +94,14 @@ export function deriveBookingStayStatus(
     todayIso === booking.checkOut && nowMinutes >= checkOutMinutes;
 
   if (todayIso > booking.checkOut || pastCheckoutToday) {
-    return { stayStatus: "past_stay", isEditable: false };
+    return { stayStatus: "departured", isEditable: false };
   }
 
   if (todayIso < booking.checkIn) {
     return { stayStatus: "upcoming", isEditable: true };
   }
 
-  return { stayStatus: "in_stay", isEditable: true };
+  return { stayStatus: "in_home", isEditable: true };
 }
 
 export function buildBookingStayStatusFilter(
@@ -123,7 +123,7 @@ export function buildBookingStayStatusFilter(
   if (stayStatusFilter === "upcoming") {
     return { status: "confirmed", checkIn: { $gt: todayIso } };
   }
-  if (stayStatusFilter === "in_stay") {
+  if (stayStatusFilter === "in_home") {
     return {
       status: "confirmed",
       checkIn: { $lte: todayIso },
@@ -132,7 +132,7 @@ export function buildBookingStayStatusFilter(
         : { $gte: todayIso },
     };
   }
-  if (stayStatusFilter === "past_stay") {
+  if (stayStatusFilter === "departured") {
     return {
       status: "confirmed",
       checkOut: pastCheckoutBoundaryPassed
@@ -179,7 +179,7 @@ export function calculateNights(checkIn: string, checkOut: string): number {
   const [y2, m2, d2] = checkOut.split("-").map(Number);
   const diff = Math.round(
     (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) /
-      (1000 * 60 * 60 * 24)
+    (1000 * 60 * 60 * 24)
   );
   return diff > 0 ? diff : 0;
 }

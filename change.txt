@@ -1,0 +1,12 @@
+Add 5% GST after total
+
+Dashboard
+source --> Admin Book kare to source edit kr sakte
+
+Bookings---------------------------------------
+Room type --> EP (when no meal selected)
+
+Review
+
+Rooms
+Edit tarif -- valid dates correction, def selection remve

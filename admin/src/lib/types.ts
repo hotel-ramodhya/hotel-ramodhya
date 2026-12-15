@@ -64,8 +64,8 @@ export interface RoomType {
 export type BookingStatus = "confirmed" | "cancelled";
 export type BookingStayStatus =
   | "upcoming"
-  | "in_stay"
-  | "past_stay"
+  | "in_home"
+  | "departured"
   | "cancelled";
 export type BookingSource = "phone" | "walk_in" | "enquiry" | "direct";
 

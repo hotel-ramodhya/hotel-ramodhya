@@ -67,6 +67,7 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {
@@ -167,7 +168,7 @@ textarea:focus-visible {
 }
 
 .badge--confirmed,
-.badge--in_stay,
+.badge--in_home,
 .badge--available,
 .badge--published {
   background-color: #f0fdf4;
@@ -197,7 +198,7 @@ textarea:focus-visible {
 }
 
 .badge--closed,
-.badge--past_stay,
+.badge--departured,
 .badge--hidden {
   background-color: var(--bg-subtle);
   color: var(--ink-body);
@@ -234,11 +235,13 @@ textarea:focus-visible {
 }
 
 @keyframes loadingBrandPulse {
+
   0%,
   100% {
     transform: scale(0.96);
     opacity: 0.82;
   }
+
   50% {
     transform: scale(1.04);
     opacity: 1;
@@ -274,12 +277,10 @@ textarea:focus-visible {
 .skeleton-line {
   height: 14px;
   border-radius: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--bg-subtle) 25%,
-    #fbf6f2 50%,
-    var(--bg-subtle) 75%
-  );
+  background: linear-gradient(90deg,
+      var(--bg-subtle) 25%,
+      #fbf6f2 50%,
+      var(--bg-subtle) 75%);
   background-size: 200% 100%;
   animation: adminShimmer 1.4s ease-in-out infinite;
 }
@@ -288,6 +289,7 @@ textarea:focus-visible {
   0% {
     background-position: 200% 0;
   }
+
   100% {
     background-position: -200% 0;
   }

@@ -323,9 +323,9 @@ router.patch(
       if (stayStatus === "cancelled") {
         throw new ConflictError("Cancelled bookings cannot be modified.");
       }
-      if (stayStatus === "past_stay") {
+      if (stayStatus === "departured") {
         throw new ConflictError(
-          "Past stays are read-only and cannot be edited."
+          "Departured are read-only and cannot be edited."
         );
       }
 
@@ -431,9 +431,9 @@ router.post(
       if (stayStatus === "cancelled") {
         throw new ConflictError("This booking is already cancelled.");
       }
-      if (stayStatus === "past_stay") {
+      if (stayStatus === "departured") {
         throw new ConflictError(
-          "Past stays are read-only and cannot be cancelled."
+          "Departured are read-only and cannot be cancelled."
         );
       }
 

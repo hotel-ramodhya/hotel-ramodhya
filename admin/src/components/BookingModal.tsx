@@ -162,7 +162,7 @@ export function BookingFormModal({
   );
   const quotedSnapshot =
     initialEnquiry?.tariffSnapshot &&
-    (!initialEnquiry.roomTypeId || initialEnquiry.roomTypeId === roomTypeId)
+      (!initialEnquiry.roomTypeId || initialEnquiry.roomTypeId === roomTypeId)
       ? initialEnquiry.tariffSnapshot
       : undefined;
   const selectedTariff = tariffId
@@ -171,8 +171,8 @@ export function BookingFormModal({
   const effectiveNightlyRate = selectedTariff
     ? selectedTariff.nightlyRate
     : quotedSnapshot
-    ? quotedSnapshot.nightlyRate
-    : selectedRoom?.displayedRate ?? 0;
+      ? quotedSnapshot.nightlyRate
+      : selectedRoom?.displayedRate ?? 0;
   const nights = calculateNights(checkIn, checkOut);
 
   const handleCheckInChange = (nextCheckIn: string) => {
@@ -499,8 +499,8 @@ export function BookingFormModal({
           ) : liveAvail ? (
             <div
               className={`alert ${liveAvail.available >= quantity
-                  ? "alert--info"
-                  : "alert--warning"
+                ? "alert--info"
+                : "alert--warning"
                 }`}
               role="status"
             >
@@ -723,18 +723,6 @@ export function BookingDetailModal({
                   >
                     {currentBooking.source.replace("_", "-")}
                   </div>
-                  {currentBooking.linkedEnquiryId ? (
-                    <div className="cell-secondary">
-                      Linked Enquiry:{" "}
-                      <Link
-                        href={`/enquiries?enquiryId=${currentBooking.linkedEnquiryId}`}
-                        style={{ color: "var(--accent)", fontWeight: 600 }}
-                        onClick={onClose}
-                      >
-                        Open Enquiry
-                      </Link>
-                    </div>
-                  ) : null}
                 </div>
                 <div>
                   <div className="record-card__k">Stay Dates</div>
@@ -784,7 +772,7 @@ export function BookingDetailModal({
                 </div>
               </div>
 
-              {currentBooking.stayStatus === "past_stay" ? (
+              {currentBooking.stayStatus === "departured" ? (
                 <div className="alert alert--info" role="status">
                   This stay has passed its checkout boundary and is read-only.
                 </div>
@@ -836,9 +824,9 @@ export function BookingDetailModal({
 
             <div className="modal-foot">
               {currentBooking.isEditable &&
-              currentBooking.stayStatus !== "past_stay" &&
-              currentBooking.stayStatus !== "cancelled" &&
-              !confirmingCancel ? (
+                currentBooking.stayStatus !== "departured" &&
+                currentBooking.stayStatus !== "cancelled" &&
+                !confirmingCancel ? (
                 <>
                   <button
                     type="button"

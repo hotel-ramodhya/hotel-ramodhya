@@ -2,7 +2,6 @@ import Link from "next/link";
 import Image from "next/image";
 import {
   FOOTER_POLICY_LINKS,
-  FOOTER_QUICK_LINKS,
   SITE_CONFIG,
 } from "@/data/site";
 import type { PublicSiteSettings } from "@/lib/public-api";
@@ -111,14 +110,6 @@ export default function SiteFooter({
         <div className="site-footer__col">
           <h4 className="site-footer__heading">Policies</h4>
           <ul className="site-footer__links">
-            {FOOTER_QUICK_LINKS.map((link) => (
-              <li key={link.href}>
-                <Link href={link.href} title={link.title}>
-                  <i className="fas fa-chevron-right" aria-hidden="true" />
-                  <span>{link.label}</span>
-                </Link>
-              </li>
-            ))}
             {FOOTER_POLICY_LINKS.map((link) => (
               <li key={link.href}>
                 <Link href={link.href} title={link.title}>

@@ -301,7 +301,7 @@ export default async function DynamicSlugPage({
                   defaultRoomSlug={room.slug}
                   rooms={rooms}
                   heading={`Enquire for ${room.name}`}
-                  description="Send your enquiry below or proceed to our online booking desk."
+                  description=""
                   bookingEngineUrl={room.bookingUrl}
                   contactInfo={{
                     name: settings.name,

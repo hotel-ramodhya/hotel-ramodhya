@@ -109,27 +109,6 @@ function EnquiriesContent() {
     setActionError(null);
   };
 
-  const handleStatusChange = async (enqId: string, nextStatus: EnquiryStatus) => {
-    setActionError(null);
-    setSavingDetail(true);
-    try {
-      const res = await adminApi.updateEnquiry(enqId, {
-        status: nextStatus,
-        internalNotes: notesDraft,
-      });
-      setSelectedEnquiry(res.enquiry);
-      setFeedback(`Enquiry ${res.enquiry.reference} updated to ${nextStatus}.`);
-      await notifyEnquiriesChanged();
-      await loadEnquiries();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not update enquiry status."
-      );
-    } finally {
-      setSavingDetail(false);
-    }
-  };
-
   const handleSaveNotes = async () => {
     if (!selectedEnquiry) return;
     setActionError(null);
@@ -170,523 +149,482 @@ function EnquiriesContent() {
       ) : null}
 
       {error ? (
-          <div
-            className="alert alert--error"
-            role="alert"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
+        <div
+          className="alert alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={loading}
+            onClick={() => void loadEnquiries()}
           >
-            <span>{error}</span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              disabled={loading}
-              onClick={() => void loadEnquiries()}
-            >
-              {loading ? "Retrying..." : "Retry"}
-            </button>
-          </div>
+            {loading ? "Retrying..." : "Retry"}
+          </button>
+        </div>
       ) : null}
 
-          <section
-            className="filter-bar"
-            style={{
-              gridTemplateColumns: "minmax(220px, 1.5fr) minmax(180px, 1fr) auto",
+      <section
+        className="filter-bar"
+        style={{
+          gridTemplateColumns: "minmax(220px, 1.5fr) minmax(180px, 1fr) auto",
+        }}
+        aria-label="Filter enquiries"
+      >
+        <div className="field">
+          <label htmlFor="enq-search" className="field__label">
+            Search Enquiries
+          </label>
+          <div className="search-input-wrap">
+            <span className="search-input-wrap__icon">
+              <SearchIcon />
+            </span>
+            <input
+              id="enq-search"
+              type="search"
+              className="input"
+              placeholder="Guest name, phone, or ENQ-2001"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="enq-status-filter" className="field__label">
+            Status
+          </label>
+          <select
+            id="enq-status-filter"
+            className="select"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as EnquiryStatus | "all");
+              setPage(1);
             }}
-            aria-label="Filter enquiries"
           >
-            <div className="field">
-              <label htmlFor="enq-search" className="field__label">
-                Search Enquiries
-              </label>
-              <div className="search-input-wrap">
-                <span className="search-input-wrap__icon">
-                  <SearchIcon />
-                </span>
-                <input
-                  id="enq-search"
-                  type="search"
-                  className="input"
-                  placeholder="Guest name, phone, or ENQ-2001"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </div>
-            </div>
+            <option value="all">All Statuses</option>
+            <option value="new">New</option>
+            <option value="contacted">Contacted</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="closed">Closed</option>
+          </select>
+        </div>
 
-            <div className="field">
-              <label htmlFor="enq-status-filter" className="field__label">
-                Status
-              </label>
-              <select
-                id="enq-status-filter"
-                className="select"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as EnquiryStatus | "all");
-                  setPage(1);
-                }}
-              >
-                <option value="all">All Statuses</option>
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="closed">Closed</option>
-              </select>
-            </div>
+        {search || statusFilter !== "all" ? (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("all");
+              setPage(1);
+            }}
+          >
+            Clear Filters
+          </button>
+        ) : (
+          <div />
+        )}
+      </section>
 
-            {search || statusFilter !== "all" ? (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("all");
-                  setPage(1);
-                }}
-              >
-                Clear Filters
-              </button>
-            ) : (
-              <div />
-            )}
-          </section>
-
-          <section className="panel" aria-label="Enquiries list">
+      <section className="panel" aria-label="Enquiries list">
         {loading && !hasLoaded ? (
-              <SectionLoader label="Loading enquiries..." rows={4} />
-            ) : items.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state__title">No matching enquiries</div>
-                <p>Try clearing the status filter or search query.</p>
-              </div>
-            ) : (
-              <>
-                <div className="table-wrap desktop-table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Guest</th>
-                        <th>Dates &amp; Guests</th>
-                        <th>Preferred Room</th>
-                        <th>Special Requests</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((enq) => {
-                        const nights = calculateNights(enq.checkIn, enq.checkOut);
-                        return (
-                          <tr key={enq.id}>
-                            <td>
-                              <div className="cell-primary">{enq.guestName}</div>
-                              <div className="cell-secondary">
-                                {enq.reference} · {enq.phone}
-                              </div>
-                            </td>
-                            <td>
-                              <div>
-                                {formatShortDate(enq.checkIn)} –{" "}
-                                {formatShortDate(enq.checkOut)} ({nights}n)
-                              </div>
-                              <div className="cell-secondary">
-                                {enq.adults} Adult(s)
-                                {enq.children > 0
-                                  ? `, ${enq.children} Child(ren)`
-                                  : ""}
-                              </div>
-                            </td>
-                            <td>
-                              <div>
-                                {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
-                              </div>
-                              {enq.tariffSnapshot ? (
-                                <div className="cell-secondary">
-                                  {enq.tariffSnapshot.mealPlanCode} ·{" "}
-                                  {formatCurrencyINR(enq.tariffSnapshot.nightlyRate)}
-                                  /night
-                                </div>
-                              ) : null}
-                            </td>
-                            <td style={{ maxWidth: 260 }}>
-                              <div className="cell-secondary" style={{ marginTop: 0 }}>
-                                {enq.specialRequests || "—"}
-                              </div>
-                            </td>
-                            <td>
-                              <EnquiryStatusBadge status={enq.status} />
-                              {enq.linkedBookingId ? (
-                                <div className="cell-secondary">
-                                  <Link
-                                    href={`/bookings?bookingId=${enq.linkedBookingId}`}
-                                    style={{
-                                      color: "var(--accent)",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    View Booking
-                                  </Link>
-                                </div>
-                              ) : null}
-                            </td>
-                            <td>
-                              <div className="row-actions">
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() => handleOpenEnquiry(enq)}
-                                >
-                                  Details
-                                </button>
-                                {!enq.linkedBookingId &&
-                                  enq.status !== "confirmed" ? (
-                                  <button
-                                    type="button"
-                                    className="btn btn-primary btn-sm"
-                                    onClick={() => setConfirmEnquiry(enq)}
-                                  >
-                                    Confirm as Booking
-                                  </button>
-                                ) : enq.linkedBookingId ? (
-                                  <Link
-                                    href={`/bookings?bookingId=${enq.linkedBookingId}`}
-                                    className="btn btn-outline btn-sm"
-                                  >
-                                    View Booking
-                                  </Link>
-                                ) : null}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="mobile-card-list">
+          <SectionLoader label="Loading enquiries..." rows={4} />
+        ) : items.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-state__title">No matching enquiries</div>
+            <p>Try clearing the status filter or search query.</p>
+          </div>
+        ) : (
+          <>
+            <div className="table-wrap desktop-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Guest</th>
+                    <th>Dates &amp; Guests</th>
+                    <th>Preferred Room</th>
+                    <th>Special Requests</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {items.map((enq) => {
                     const nights = calculateNights(enq.checkIn, enq.checkOut);
                     return (
-                      <div key={enq.id} className="record-card">
-                        <div className="record-card__top">
-                          <div>
-                            <div className="cell-primary">{enq.guestName}</div>
-                            <div className="cell-secondary">
-                              {enq.reference} · {enq.phone}
-                            </div>
-                          </div>
-                          <EnquiryStatusBadge status={enq.status} />
-                        </div>
-
-                        <div className="record-card__meta">
-                          <div className="record-card__kv">
-                            <span className="record-card__k">Stay Dates</span>
-                            <span className="record-card__v">
-                              {formatShortDate(enq.checkIn)} –{" "}
-                              {formatShortDate(enq.checkOut)} ({nights}n)
-                            </span>
-                          </div>
-                          <div className="record-card__kv">
-                            <span className="record-card__k">Room &amp; Guests</span>
-                            <span className="record-card__v">
-                              {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
-                              {enq.tariffSnapshot
-                                ? ` (${enq.tariffSnapshot.mealPlanCode} · ${formatCurrencyINR(
-                                  enq.tariffSnapshot.nightlyRate
-                                )}/n)`
-                                : ""}{" "}
-                              · {enq.adults}A{enq.children > 0 ? ` ${enq.children}C` : ""}
-                            </span>
-                          </div>
-                        </div>
-
-                        {enq.specialRequests ? (
+                      <tr key={enq.id}>
+                        <td>
+                          <div className="cell-primary">{enq.guestName}</div>
                           <div className="cell-secondary">
-                            Request: {enq.specialRequests}
+                            {enq.reference} · {enq.phone}
                           </div>
-                        ) : null}
-
-                        <div className="record-card__actions">
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={() => handleOpenEnquiry(enq)}
-                          >
-                            Details
-                          </button>
-                          {!enq.linkedBookingId && enq.status !== "confirmed" ? (
+                        </td>
+                        <td>
+                          <div>
+                            {formatShortDate(enq.checkIn)} –{" "}
+                            {formatShortDate(enq.checkOut)} ({nights}n)
+                          </div>
+                          <div className="cell-secondary">
+                            {enq.adults} Adult(s)
+                            {enq.children > 0
+                              ? `, ${enq.children} Child(ren)`
+                              : ""}
+                          </div>
+                        </td>
+                        <td>
+                          <div>
+                            {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
+                          </div>
+                          {enq.tariffSnapshot ? (
+                            <div className="cell-secondary">
+                              {enq.tariffSnapshot.mealPlanCode} ·{" "}
+                              {formatCurrencyINR(enq.tariffSnapshot.nightlyRate)}
+                              /night
+                            </div>
+                          ) : null}
+                        </td>
+                        <td style={{ maxWidth: 260 }}>
+                          <div className="cell-secondary" style={{ marginTop: 0 }}>
+                            {enq.specialRequests || "—"}
+                          </div>
+                        </td>
+                        <td>
+                          <EnquiryStatusBadge status={enq.status} />
+                          {enq.linkedBookingId ? (
+                            <div className="cell-secondary">
+                              <Link
+                                href={`/bookings?bookingId=${enq.linkedBookingId}`}
+                                style={{
+                                  color: "var(--accent)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {/* View Booking */}
+                              </Link>
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div className="row-actions">
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => setConfirmEnquiry(enq)}
-                            >
-                              Confirm as Booking
-                            </button>
-                          ) : enq.linkedBookingId ? (
-                            <Link
-                              href={`/bookings?bookingId=${enq.linkedBookingId}`}
                               className="btn btn-outline btn-sm"
+                              onClick={() => handleOpenEnquiry(enq)}
                             >
-                              View Booking
-                            </Link>
-                          ) : null}
-                        </div>
-                      </div>
+                              Details
+                            </button>
+                            {!enq.linkedBookingId &&
+                              enq.status !== "confirmed" ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => setConfirmEnquiry(enq)}
+                              >
+                                Confirm as Booking
+                              </button>
+                            ) : enq.linkedBookingId ? (
+                              <Link
+                                href={`/bookings?bookingId=${enq.linkedBookingId}`}
+                                className="btn btn-outline btn-sm"
+                              >
+                                View Booking
+                              </Link>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
-                </div>
+                </tbody>
+              </table>
+            </div>
 
-                {pagination.totalPages > 1 ? (
-                  <div className="pagination-bar">
-                    <span>
-                      Page {pagination.page} of {pagination.totalPages} (
-                      {pagination.total} total)
-                    </span>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={page >= pagination.totalPages}
-                        onClick={() =>
-                          setPage((p) => Math.min(pagination.totalPages, p + 1))
-                        }
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            )}
-          </section>
-
-          {selectedEnquiry ? (
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onClick={(e) => {
-                if (e.target === e.currentTarget && !savingDetail) {
-                  setSelectedEnquiry(null);
-                }
-              }}
-            >
-              <div
-                className="modal-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="enquiry-detail-title"
-              >
-                <div className="modal-head">
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <h2 id="enquiry-detail-title" className="modal-head__title">
-                      {selectedEnquiry.reference} · {selectedEnquiry.guestName}
-                    </h2>
-                    <EnquiryStatusBadge status={selectedEnquiry.status} />
-                  </div>
-                  <button
-                    type="button"
-                    className="modal-close-btn"
-                    aria-label="Close enquiry details"
-                    disabled={savingDetail}
-                    onClick={() => setSelectedEnquiry(null)}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-
-                <div className="modal-body">
-                  <div className="detail-grid">
-                    <div>
-                      <div className="record-card__k">Contact Details</div>
-                      <div className="record-card__v">{selectedEnquiry.phone}</div>
-                      <div className="cell-secondary">
-                        {selectedEnquiry.email || "No email provided"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="record-card__k">Stay &amp; Guests</div>
-                      <div className="record-card__v">
-                        {formatDisplayDate(selectedEnquiry.checkIn)} –{" "}
-                        {formatDisplayDate(selectedEnquiry.checkOut)}
-                      </div>
-                      <div className="cell-secondary">
-                        {selectedEnquiry.adults} Adult(s),{" "}
-                        {selectedEnquiry.children} Child(ren)
-                      </div>
-                    </div>
-                    <div>
-                      <div className="record-card__k">Preferred Room &amp; Plan</div>
-                      <div className="record-card__v">
-                        {getRoomName(
-                          selectedEnquiry.roomTypeId,
-                          selectedEnquiry.preferredRoomName
-                        )}
-                      </div>
-                      {selectedEnquiry.tariffSnapshot ? (
+            <div className="mobile-card-list">
+              {items.map((enq) => {
+                const nights = calculateNights(enq.checkIn, enq.checkOut);
+                return (
+                  <div key={enq.id} className="record-card">
+                    <div className="record-card__top">
+                      <div>
+                        <div className="cell-primary">{enq.guestName}</div>
                         <div className="cell-secondary">
-                          {selectedEnquiry.tariffSnapshot.mealPlanLabel} ·{" "}
-                          {formatCurrencyINR(
-                            selectedEnquiry.tariffSnapshot.nightlyRate
-                          )}
-                          /night (Est.{" "}
-                          {formatCurrencyINR(
-                            selectedEnquiry.tariffSnapshot.estimatedTotal
-                          )}
-                          )
+                          {enq.reference} · {enq.phone}
                         </div>
+                      </div>
+                      <EnquiryStatusBadge status={enq.status} />
+                    </div>
+
+                    <div className="record-card__meta">
+                      <div className="record-card__kv">
+                        <span className="record-card__k">Stay Dates</span>
+                        <span className="record-card__v">
+                          {formatShortDate(enq.checkIn)} –{" "}
+                          {formatShortDate(enq.checkOut)} ({nights}n)
+                        </span>
+                      </div>
+                      <div className="record-card__kv">
+                        <span className="record-card__k">Room &amp; Guests</span>
+                        <span className="record-card__v">
+                          {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
+                          {enq.tariffSnapshot
+                            ? ` (${enq.tariffSnapshot.mealPlanCode} · ${formatCurrencyINR(
+                              enq.tariffSnapshot.nightlyRate
+                            )}/n)`
+                            : ""}{" "}
+                          · {enq.adults}A{enq.children > 0 ? ` ${enq.children}C` : ""}
+                        </span>
+                      </div>
+                    </div>
+
+                    {enq.specialRequests ? (
+                      <div className="cell-secondary">
+                        Request: {enq.specialRequests}
+                      </div>
+                    ) : null}
+
+                    <div className="record-card__actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => handleOpenEnquiry(enq)}
+                      >
+                        Details
+                      </button>
+                      {!enq.linkedBookingId && enq.status !== "confirmed" ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setConfirmEnquiry(enq)}
+                        >
+                          Confirm as Booking
+                        </button>
+                      ) : enq.linkedBookingId ? (
+                        <Link
+                          href={`/bookings?bookingId=${enq.linkedBookingId}`}
+                          className="btn btn-outline btn-sm"
+                        >
+                          View Booking
+                        </Link>
                       ) : null}
                     </div>
-                    <div>
-                      <div className="record-card__k">Received</div>
-                      <div className="record-card__v">
-                        {new Date(selectedEnquiry.createdAt).toLocaleDateString(
-                          "en-IN",
-                          { day: "numeric", month: "short", year: "numeric" }
-                        )}
-                      </div>
-                    </div>
                   </div>
+                );
+              })}
+            </div>
 
-                  <div>
-                    <div className="record-card__k" style={{ marginBottom: 4 }}>
-                      Guest Special Requests
-                    </div>
-                    <div className="alert alert--info">
-                      {selectedEnquiry.specialRequests || "None provided"}
-                    </div>
-                  </div>
-
-                  {selectedEnquiry.linkedBookingId ? (
-                    <div className="alert alert--success">
-                      Confirmed and linked to{" "}
-                      <Link
-                        href={`/bookings?bookingId=${selectedEnquiry.linkedBookingId}`}
-                        style={{
-                          color: "var(--ink-dark)",
-                          fontWeight: 700,
-                          textDecoration: "underline",
-                        }}
-                        onClick={() => setSelectedEnquiry(null)}
-                      >
-                        Linked Booking
-                      </Link>
-                      . Duplicate bookings cannot be created from this enquiry.
-                    </div>
-                  ) : (
-                    <div className="field">
-                      <label htmlFor="enq-modal-status" className="field__label">
-                        Update Status
-                      </label>
-                      <select
-                        id="enq-modal-status"
-                        className="select"
-                        disabled={savingDetail}
-                        value={selectedEnquiry.status}
-                        onChange={(e) =>
-                          void handleStatusChange(
-                            selectedEnquiry.id,
-                            e.target.value as EnquiryStatus
-                          )
-                        }
-                      >
-                        <option value="new">New</option>
-                        <option value="contacted">Contacted</option>
-                        <option value="closed">Closed</option>
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="field">
-                    <label htmlFor="enq-internal-notes" className="field__label">
-                      Internal Staff Notes
-                    </label>
-                    <textarea
-                      id="enq-internal-notes"
-                      className="textarea"
-                      placeholder="Call outcome, quoted tariff, follow-up reminder..."
-                      value={notesDraft}
-                      onChange={(e) => setNotesDraft(e.target.value)}
-                    />
-                  </div>
-
-                  {actionError ? (
-                    <div className="alert alert--error" role="alert">
-                      {actionError}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="modal-foot">
+            {pagination.totalPages > 1 ? (
+              <div className="pagination-bar">
+                <span>
+                  Page {pagination.page} of {pagination.totalPages} (
+                  {pagination.total} total)
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
                   <button
                     type="button"
-                    className="btn btn-outline"
-                    disabled={savingDetail}
-                    onClick={() => void handleSaveNotes()}
+                    className="btn btn-outline btn-sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    {savingDetail ? "Saving..." : "Save Notes"}
+                    Previous
                   </button>
-                  {!selectedEnquiry.linkedBookingId &&
-                    selectedEnquiry.status !== "confirmed" ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={savingDetail}
-                      onClick={() => {
-                        const target = selectedEnquiry;
-                        setSelectedEnquiry(null);
-                        setConfirmEnquiry(target);
-                      }}
-                    >
-                      Confirm as Booking
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={page >= pagination.totalPages}
+                    onClick={() =>
+                      setPage((p) => Math.min(pagination.totalPages, p + 1))
+                    }
+                  >
+                    Next
+                  </button>
                 </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </>
+        )}
+      </section>
 
-          <BookingFormModal
-            open={Boolean(confirmEnquiry)}
-            defaults={
-              confirmEnquiry ? { fromEnquiry: confirmEnquiry } : undefined
+      {selectedEnquiry ? (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingDetail) {
+              setSelectedEnquiry(null);
             }
-            onClose={() => setConfirmEnquiry(null)}
-            onCreated={(booking) => {
-              setFeedback(
-                `Enquiry ${confirmEnquiry?.reference} confirmed and linked to booking ${booking.reference}.`
-              );
-              setConfirmEnquiry(null);
-              void loadEnquiries();
-            }}
-          />
-        </>
-      );
+          }}
+        >
+          <div
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="enquiry-detail-title"
+          >
+            <div className="modal-head">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <h2 id="enquiry-detail-title" className="modal-head__title">
+                  {selectedEnquiry.reference} · {selectedEnquiry.guestName}
+                </h2>
+                <EnquiryStatusBadge status={selectedEnquiry.status} />
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Close enquiry details"
+                disabled={savingDetail}
+                onClick={() => setSelectedEnquiry(null)}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="detail-grid">
+                <div>
+                  <div className="record-card__k">Contact Details</div>
+                  <div className="record-card__v">{selectedEnquiry.phone}</div>
+                  <div className="cell-secondary">
+                    {selectedEnquiry.email || "No email provided"}
+                  </div>
+                </div>
+                <div>
+                  <div className="record-card__k">Stay &amp; Guests</div>
+                  <div className="record-card__v">
+                    {formatDisplayDate(selectedEnquiry.checkIn)} –{" "}
+                    {formatDisplayDate(selectedEnquiry.checkOut)}
+                  </div>
+                  <div className="cell-secondary">
+                    {selectedEnquiry.adults} Adult(s),{" "}
+                    {selectedEnquiry.children} Child(ren)
+                  </div>
+                </div>
+                <div>
+                  <div className="record-card__k">Preferred Room &amp; Plan</div>
+                  <div className="record-card__v">
+                    {getRoomName(
+                      selectedEnquiry.roomTypeId,
+                      selectedEnquiry.preferredRoomName
+                    )}
+                  </div>
+                  {selectedEnquiry.tariffSnapshot ? (
+                    <div className="cell-secondary">
+                      {selectedEnquiry.tariffSnapshot.mealPlanLabel} ·{" "}
+                      {formatCurrencyINR(
+                        selectedEnquiry.tariffSnapshot.nightlyRate
+                      )}
+                      /night (Est.{" "}
+                      {formatCurrencyINR(
+                        selectedEnquiry.tariffSnapshot.estimatedTotal
+                      )}
+                      )
+                    </div>
+                  ) : null}
+                </div>
+                <div>
+                  <div className="record-card__k">Received</div>
+                  <div className="record-card__v">
+                    {new Date(selectedEnquiry.createdAt).toLocaleDateString(
+                      "en-IN",
+                      { day: "numeric", month: "short", year: "numeric" }
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="record-card__k" style={{ marginBottom: 4 }}>
+                  Guest Special Requests
+                </div>
+                <div className="alert alert--info">
+                  {selectedEnquiry.specialRequests || "None provided"}
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="enq-internal-notes" className="field__label">
+                  Internal Staff Notes
+                </label>
+                <textarea
+                  id="enq-internal-notes"
+                  className="textarea"
+                  placeholder="Call outcome, quoted tariff, follow-up reminder..."
+                  value={notesDraft}
+                  onChange={(e) => setNotesDraft(e.target.value)}
+                />
+              </div>
+
+              {actionError ? (
+                <div className="alert alert--error" role="alert">
+                  {actionError}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="modal-foot">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={savingDetail}
+                onClick={() => void handleSaveNotes()}
+              >
+                {savingDetail ? "Saving..." : "Save Notes"}
+              </button>
+              {!selectedEnquiry.linkedBookingId &&
+                selectedEnquiry.status !== "confirmed" ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingDetail}
+                  onClick={() => {
+                    const target = selectedEnquiry;
+                    setSelectedEnquiry(null);
+                    setConfirmEnquiry(target);
+                  }}
+                >
+                  Confirm as Booking
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <BookingFormModal
+        open={Boolean(confirmEnquiry)}
+        defaults={
+          confirmEnquiry ? { fromEnquiry: confirmEnquiry } : undefined
+        }
+        onClose={() => setConfirmEnquiry(null)}
+        onCreated={(booking) => {
+          setFeedback(
+            `Enquiry ${confirmEnquiry?.reference} confirmed and linked to booking ${booking.reference}.`
+          );
+          setConfirmEnquiry(null);
+          void loadEnquiries();
+        }}
+      />
+    </>
+  );
 }
 
-      export default function EnquiriesPage() {
+export default function EnquiriesPage() {
   return (
-      <Suspense
-        fallback={<div className="panel panel__body">Loading enquiries...</div>}
-      >
-        <EnquiriesContent />
-      </Suspense>
-      );
+    <Suspense
+      fallback={<div className="panel panel__body">Loading enquiries...</div>}
+    >
+      <EnquiriesContent />
+    </Suspense>
+  );
 }

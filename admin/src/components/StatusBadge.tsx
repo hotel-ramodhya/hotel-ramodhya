@@ -11,8 +11,8 @@ export function BookingStatusBadge({
 }) {
   const labels: Record<BookingStayStatus, string> = {
     upcoming: "Upcoming",
-    in_stay: "In Stay",
-    past_stay: "Past Stay",
+    in_home: "In Home",
+    departured: "Departured",
     cancelled: "Cancelled",
   };
   return (

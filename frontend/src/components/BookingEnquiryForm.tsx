@@ -419,7 +419,7 @@ export default function BookingEnquiryForm({
           </div>
 
           <div className="enquiry-form__field">
-            <label htmlFor={`${formId}-phone`}>Phone / WhatsApp *</label>
+            <label htmlFor={`${formId}-phone`}>Phone *</label>
             <input
               id={`${formId}-phone`}
               type="tel"
@@ -478,7 +478,7 @@ export default function BookingEnquiryForm({
                 label="Adults"
                 value={adults}
                 min={1}
-                max={5}
+                max={30}
                 onChange={(value) => {
                   setAdults(value);
                   markFormChanged();
@@ -521,7 +521,7 @@ export default function BookingEnquiryForm({
                 label="Children"
                 value={children}
                 min={0}
-                max={3}
+                max={15}
                 onChange={(value) => {
                   setChildren(value);
                   markFormChanged();
@@ -571,11 +571,11 @@ export default function BookingEnquiryForm({
                     }`
                     : ""}
                 </div>
-                {selectedTariff.inclusions.length > 0 ? (
+                {/* {selectedTariff.inclusions.length > 0 ? (
                   <div style={{ color: "var(--ink-muted)", marginTop: 4 }}>
                     Includes: {selectedTariff.inclusions.join(" · ")}
                   </div>
-                ) : null}
+                ) : null} */}
               </div>
             ) : null}
           </div>
