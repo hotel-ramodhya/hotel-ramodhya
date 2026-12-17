@@ -18,8 +18,10 @@ import {
   buildTariffSnapshot,
   getActiveTariffsForRoom,
   getTariffsForRoomsMap,
+  isTariffCurrentlyValid,
   type TariffLike,
 } from "../services/tariff.service.js";
+import { calculateStayPricing } from "../services/pricing.service.js";
 import {
   calculateNights,
   formatReadableDate,
@@ -32,7 +34,10 @@ import {
   asyncHandler,
   NotFoundError,
 } from "../utils/errors.js";
-import { serializePublicTariff } from "../utils/serializers.js";
+import {
+  serializePricingSnapshot,
+  serializePublicTariff,
+} from "../utils/serializers.js";
 
 const router = Router();
 
@@ -52,6 +57,12 @@ const publicEnquirySchema = z.object({
     .refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
       message: "Please enter a valid email address.",
     }),
+  roomId: z
+    .string()
+    .trim()
+    .max(120)
+    .nullish()
+    .transform((val) => val || undefined),
   roomSlug: z.string().trim().max(140).optional().default(""),
   roomName: z.string().trim().max(140).optional().default(""),
   tariffId: z
@@ -90,9 +101,30 @@ const publicEnquirySchema = z.object({
 
 function serializePublicRoom(
   room: RoomAvailabilitySource,
-  tariffs: TariffLike[] = []
+  tariffs: TariffLike[] = [],
+  nights = 1,
+  useCurrentValidity = true
 ) {
+  const todayIso = getHotelTodayIso();
+  const preferredPool = useCurrentValidity
+    ? tariffs.filter((t) => isTariffCurrentlyValid(t, todayIso))
+    : tariffs;
+  const candidateTariffs = preferredPool.length > 0 ? preferredPool : tariffs;
+  const preferredTariff =
+    candidateTariffs.find((t) => t.isDefault) ||
+    candidateTariffs.find((t) => t.mealPlanCode === "EP") ||
+    candidateTariffs[0];
+  const displayedPricing = calculateStayPricing({
+    roomNightlyRate: room.displayedRate,
+    tariffNightlyRate: preferredTariff?.nightlyRate,
+    tariffPricingMode: preferredTariff?.pricingMode,
+    nights,
+    rooms: 1,
+    planCode: preferredTariff?.mealPlanCode || "EP",
+    planLabel: preferredTariff?.label || "Room Only (EP)",
+  });
   return {
+    id: room._id.toString(),
     slug: room.slug,
     name: room.name,
     hotelName: room.hotelName,
@@ -100,6 +132,7 @@ function serializePublicRoom(
     maxChildren: room.maxChildren,
     bedDetails: room.bedDetails,
     displayedRate: room.displayedRate,
+    displayedPricing,
     shortSummary: room.shortSummary,
     description: room.description,
     highlights: room.highlights,
@@ -113,7 +146,9 @@ function serializePublicRoom(
       alt: p.alt || room.name,
       label: p.label || "",
     })),
-    tariffs: tariffs.map(serializePublicTariff),
+    tariffs: tariffs.map((t) =>
+      serializePublicTariff(t, room.displayedRate, nights)
+    ),
     seo: room.seo,
   };
 }
@@ -349,6 +384,7 @@ router.get(
       isValidIsoDate(checkIn) &&
       isValidIsoDate(checkOut) &&
       checkOut > checkIn;
+    const nights = hasValidDates ? calculateNights(checkIn, checkOut) : 1;
 
     const tariffs = await getActiveTariffsForRoom(
       room._id,
@@ -356,7 +392,28 @@ router.get(
       hasValidDates ? checkOut : undefined
     );
 
-    res.json({ room: serializePublicRoom(room, tariffs) });
+    const availabilityList = hasValidDates
+      ? await calculateAvailabilityForRooms([room], checkIn, checkOut)
+      : [];
+    const roomAvailability = availabilityList[0];
+
+    res.json({
+      room: serializePublicRoom(room, tariffs, nights, !hasValidDates),
+      ...(roomAvailability
+        ? {
+            availability: {
+              status: roomAvailability.available > 0 ? "available" : "unavailable",
+              available: roomAvailability.available,
+              note:
+                roomAvailability.available === 0
+                  ? "Sold out for selected dates"
+                  : roomAvailability.available === 1
+                  ? "Limited availability — send a booking enquiry to confirm"
+                  : "Available for selected dates",
+            },
+          }
+        : {}),
+    });
   })
 );
 
@@ -411,7 +468,9 @@ router.get(
           : "Available for booking enquiry",
       room: serializePublicRoom(
         s.roomType,
-        tariffsMap.get(s.roomType._id.toString()) || []
+        tariffsMap.get(s.roomType._id.toString()) || [],
+        nights,
+        false
       ),
     }));
 
@@ -526,11 +585,29 @@ router.post(
       }
     }
 
-    const matchedRoom = parsed.roomSlug
-      ? await RoomType.findOne({ slug: parsed.roomSlug, isPublished: true })
-      : null;
+    let matchedRoom = null;
+    if (parsed.roomId) {
+      if (mongoose.isValidObjectId(parsed.roomId)) {
+        matchedRoom = await RoomType.findOne({
+          _id: parsed.roomId,
+          isPublished: true,
+        });
+      }
+      if (!matchedRoom) {
+        throw new AppError(
+          409,
+          "The selected room type is no longer available on our website. Please select another room type and try again.",
+          "ROOM_UNAVAILABLE"
+        );
+      }
+    } else if (parsed.roomSlug) {
+      matchedRoom = await RoomType.findOne({
+        slug: parsed.roomSlug,
+        isPublished: true,
+      });
+    }
 
-    if (parsed.roomSlug && !matchedRoom) {
+    if ((parsed.roomId || parsed.roomSlug) && !matchedRoom) {
       throw new AppError(
         409,
         "The selected room type is no longer available on our website. Please select another room type and try again.",
@@ -553,7 +630,11 @@ router.post(
           409,
           "The selected meal plan is no longer available for your stay dates. Please select an available plan and submit again.",
           "TARIFF_UNAVAILABLE",
-          { availableTariffs: activeTariffs.map(serializePublicTariff) }
+          {
+            availableTariffs: activeTariffs.map((t) =>
+              serializePublicTariff(t, matchedRoom?.displayedRate ?? 0, nights)
+            ),
+          }
         );
       }
       chosenTariff = activeTariffs.find(
@@ -564,7 +645,11 @@ router.post(
           409,
           "The selected meal plan is no longer available for your stay dates. Please choose an available plan and submit again.",
           "TARIFF_UNAVAILABLE",
-          { availableTariffs: activeTariffs.map(serializePublicTariff) }
+          {
+            availableTariffs: activeTariffs.map((t) =>
+              serializePublicTariff(t, matchedRoom?.displayedRate ?? 0, nights)
+            ),
+          }
         );
       }
       if (
@@ -576,7 +661,11 @@ router.post(
           409,
           `The rate for ${chosenTariff.label} was updated to ₹${chosenTariff.nightlyRate.toLocaleString("en-IN")}/night. Please review the updated plan rate and submit again.`,
           "TARIFF_CHANGED",
-          { availableTariffs: activeTariffs.map(serializePublicTariff) }
+          {
+            availableTariffs: activeTariffs.map((t) =>
+              serializePublicTariff(t, matchedRoom?.displayedRate ?? 0, nights)
+            ),
+          }
         );
       }
     } else if (parsed.mealPlanCode) {
@@ -588,7 +677,11 @@ router.post(
           409,
           "The selected meal plan is no longer available for your stay dates. Please choose an available plan and submit again.",
           "TARIFF_UNAVAILABLE",
-          { availableTariffs: activeTariffs.map(serializePublicTariff) }
+          {
+            availableTariffs: activeTariffs.map((t) =>
+              serializePublicTariff(t, matchedRoom?.displayedRate ?? 0, nights)
+            ),
+          }
         );
       }
     } else if (activeTariffs.length > 0) {
@@ -596,8 +689,20 @@ router.post(
         activeTariffs.find((t) => t.isDefault) || activeTariffs[0];
     }
 
+    const pricingSnapshot = matchedRoom
+      ? calculateStayPricing({
+          roomNightlyRate: matchedRoom.displayedRate,
+          tariffNightlyRate: chosenTariff?.nightlyRate,
+          tariffPricingMode: chosenTariff?.pricingMode,
+          nights,
+          rooms: 1,
+          planCode: chosenTariff?.mealPlanCode || "EP",
+          planLabel: chosenTariff?.label || "Room Only (EP)",
+        })
+      : undefined;
+
     const tariffSnapshot = chosenTariff
-      ? buildTariffSnapshot(chosenTariff, nights, 1)
+      ? buildTariffSnapshot(chosenTariff, nights, 1, pricingSnapshot)
       : undefined;
 
     const specialRequests = parsed.notes || parsed.specialRequests;
@@ -615,6 +720,7 @@ router.post(
         preferredRoomName:
           matchedRoom?.name || parsed.roomName || "Premium Deluxe Room",
         tariffSnapshot,
+        pricingSnapshot,
         checkIn: parsed.checkIn,
         checkOut: parsed.checkOut,
         adults: parsed.adults,
@@ -633,6 +739,7 @@ router.post(
         ok: true,
         deduplicated: false,
         reference: created.reference,
+        pricing: serializePricingSnapshot(created.pricingSnapshot),
         message:
           "Your booking enquiry has been received by Hotel Ramodhya. Our reception team will review availability and confirm separately.",
       });

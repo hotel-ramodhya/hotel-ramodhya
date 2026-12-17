@@ -1,11 +1,14 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
 
+export type TariffPricingMode = "package" | "addon";
+
 export interface IRoomTariff extends Document {
   roomTypeId: Types.ObjectId;
   mealPlanCode: string;
   label: string;
   inclusions: string[];
   nightlyRate: number;
+  pricingMode: TariffPricingMode;
   validFrom?: string | null;
   validTo?: string | null;
   isActive: boolean;
@@ -42,6 +45,11 @@ const roomTariffSchema = new Schema<IRoomTariff>(
       type: Number,
       required: true,
       min: 0,
+    },
+    pricingMode: {
+      type: String,
+      enum: ["package", "addon"],
+      default: "package",
     },
     validFrom: {
       type: String,

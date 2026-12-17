@@ -12,7 +12,12 @@ import { SearchIcon } from "@/components/Icons";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
 import { BookingStatusBadge } from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
-import { calculateNights, formatCurrencyINR, formatShortDate } from "@/lib/dates";
+import {
+  calculateNights,
+  formatBookingSource,
+  formatCurrencyINR,
+  formatShortDate,
+} from "@/lib/dates";
 import type { Booking, BookingStayStatus, PaginationMeta } from "@/lib/types";
 
 type QuickScopeFilter =
@@ -326,8 +331,9 @@ function BookingsContent() {
                   <tr>
                     <th>Ref &amp; Guest</th>
                     <th>Dates</th>
-                    <th>Room Type</th>
+                    <th>Room &amp; Total</th>
                     <th>Rooms</th>
+                    <th>Source</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -359,17 +365,29 @@ function BookingsContent() {
                         </td>
                         <td>
                           <div>{getRoomName(booking.roomTypeId)}</div>
-                          {booking.tariffSnapshot ? (
+                          {booking.pricingSnapshot ? (
+                            <div className="cell-secondary">
+                              {booking.pricingSnapshot.planCode || "EP"} ·{" "}
+                              <strong>
+                                {formatCurrencyINR(booking.pricingSnapshot.total)}
+                              </strong>{" "}
+                              (Incl. GST)
+                            </div>
+                          ) : booking.tariffSnapshot ? (
                             <div className="cell-secondary">
                               {booking.tariffSnapshot.mealPlanCode} ·{" "}
                               {formatCurrencyINR(
-                                booking.tariffSnapshot.nightlyRate
+                                booking.tariffSnapshot.estimatedTotal
                               )}
-                              /n
                             </div>
                           ) : null}
                         </td>
                         <td>{booking.quantity}</td>
+                        <td>
+                          <span className="cell-secondary" style={{ color: "var(--ink-dark)", marginTop: 0 }}>
+                            {formatBookingSource(booking.source)}
+                          </span>
+                        </td>
                         <td>
                           <BookingStatusBadge stayStatus={booking.stayStatus} />
                         </td>
@@ -437,9 +455,20 @@ function BookingsContent() {
                         </span>
                       </div>
                       <div className="record-card__kv">
-                        <span className="record-card__k">Room &amp; Qty</span>
+                        <span className="record-card__k">Room &amp; Total</span>
                         <span className="record-card__v">
                           {booking.quantity} × {getRoomName(booking.roomTypeId)}
+                          {booking.pricingSnapshot
+                            ? ` · ${formatCurrencyINR(booking.pricingSnapshot.total)} (Incl. GST)`
+                            : booking.tariffSnapshot
+                              ? ` · ${formatCurrencyINR(booking.tariffSnapshot.estimatedTotal)}`
+                              : ""}
+                        </span>
+                      </div>
+                      <div className="record-card__kv">
+                        <span className="record-card__k">Source</span>
+                        <span className="record-card__v">
+                          {formatBookingSource(booking.source)}
                         </span>
                       </div>
                     </div>

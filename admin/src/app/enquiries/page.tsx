@@ -7,6 +7,7 @@ import { useAdminStore } from "@/components/AdminStoreProvider";
 import { BookingFormModal } from "@/components/BookingModal";
 import { CloseIcon, SearchIcon } from "@/components/Icons";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
+import { PricingBreakdownCard } from "@/components/PricingBreakdownCard";
 import { EnquiryStatusBadge } from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
 import {
@@ -288,7 +289,15 @@ function EnquiriesContent() {
                           <div>
                             {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
                           </div>
-                          {enq.tariffSnapshot ? (
+                          {enq.pricingSnapshot ? (
+                            <div className="cell-secondary">
+                              {enq.pricingSnapshot.planCode || "EP"} ·{" "}
+                              <strong>
+                                {formatCurrencyINR(enq.pricingSnapshot.total)}
+                              </strong>{" "}
+                              (Incl. GST)
+                            </div>
+                          ) : enq.tariffSnapshot ? (
                             <div className="cell-secondary">
                               {enq.tariffSnapshot.mealPlanCode} ·{" "}
                               {formatCurrencyINR(enq.tariffSnapshot.nightlyRate)}
@@ -379,11 +388,15 @@ function EnquiriesContent() {
                         <span className="record-card__k">Room &amp; Guests</span>
                         <span className="record-card__v">
                           {getRoomName(enq.roomTypeId, enq.preferredRoomName)}
-                          {enq.tariffSnapshot
-                            ? ` (${enq.tariffSnapshot.mealPlanCode} · ${formatCurrencyINR(
-                              enq.tariffSnapshot.nightlyRate
-                            )}/n)`
-                            : ""}{" "}
+                          {enq.pricingSnapshot
+                            ? ` (${enq.pricingSnapshot.planCode || "EP"} · ${formatCurrencyINR(
+                                enq.pricingSnapshot.total
+                              )} Incl. GST)`
+                            : enq.tariffSnapshot
+                              ? ` (${enq.tariffSnapshot.mealPlanCode} · ${formatCurrencyINR(
+                                  enq.tariffSnapshot.nightlyRate
+                                )}/n)`
+                              : ""}{" "}
                           · {enq.adults}A{enq.children > 0 ? ` ${enq.children}C` : ""}
                         </span>
                       </div>
@@ -519,13 +532,19 @@ function EnquiriesContent() {
                       selectedEnquiry.preferredRoomName
                     )}
                   </div>
-                  {selectedEnquiry.tariffSnapshot ? (
+                  {selectedEnquiry.pricingSnapshot ? (
+                    <div className="cell-secondary">
+                      {selectedEnquiry.pricingSnapshot.planLabel ||
+                        selectedEnquiry.tariffSnapshot?.mealPlanLabel ||
+                        "Room Only (EP)"}
+                    </div>
+                  ) : selectedEnquiry.tariffSnapshot ? (
                     <div className="cell-secondary">
                       {selectedEnquiry.tariffSnapshot.mealPlanLabel} ·{" "}
                       {formatCurrencyINR(
                         selectedEnquiry.tariffSnapshot.nightlyRate
                       )}
-                      /night (Est.{" "}
+                      /night (Saved quote:{" "}
                       {formatCurrencyINR(
                         selectedEnquiry.tariffSnapshot.estimatedTotal
                       )}
@@ -543,6 +562,13 @@ function EnquiriesContent() {
                   </div>
                 </div>
               </div>
+
+              {selectedEnquiry.pricingSnapshot ? (
+                <PricingBreakdownCard
+                  pricing={selectedEnquiry.pricingSnapshot}
+                  title="Quoted Enquiry Breakdown (Incl. GST)"
+                />
+              ) : null}
 
               <div>
                 <div className="record-card__k" style={{ marginBottom: 4 }}>

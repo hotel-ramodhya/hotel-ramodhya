@@ -6,6 +6,7 @@ import {
   calculateAvailabilityForRooms,
   computeStayAvailability,
 } from "../services/availability.service.js";
+import { getTariffsForRoomsMap } from "../services/tariff.service.js";
 import {
   addDays,
   calculateNights,
@@ -31,11 +32,13 @@ router.get(
     const nights = calculateNights(checkIn, checkOut);
 
     const rooms = await RoomType.find({}).sort({ sortOrder: 1, createdAt: 1 });
-    const summaries = await calculateAvailabilityForRooms(
-      rooms,
-      checkIn,
-      checkOut
-    );
+    const [summaries, tariffsMap] = await Promise.all([
+      calculateAvailabilityForRooms(rooms, checkIn, checkOut),
+      getTariffsForRoomsMap(
+        rooms.map((r) => r._id),
+        { activeOnly: true, checkIn, checkOut }
+      ),
+    ]);
 
     // 7-day matrix starting from checkIn
     const matrixStart = checkIn;
@@ -72,7 +75,12 @@ router.get(
       checkOut,
       nights,
       rooms: summaries.map((s) => ({
-        room: serializeAdminRoom(s.roomType),
+        room: serializeAdminRoom(
+          s.roomType,
+          undefined,
+          tariffsMap.get(s.roomType._id.toString()) || [],
+          nights
+        ),
         totalRooms: s.totalRooms,
         maxBooked: s.maxBooked,
         available: s.available,

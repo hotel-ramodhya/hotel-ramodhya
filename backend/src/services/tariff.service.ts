@@ -2,7 +2,8 @@ import type { ClientSession, Types } from "mongoose";
 import type { ITariffSnapshot } from "../models/Enquiry.js";
 import { RoomTariff, type IRoomTariff } from "../models/RoomTariff.js";
 import { RoomType } from "../models/RoomType.js";
-import { addDays } from "../utils/dates.js";
+import { enumerateStayNights, getHotelTodayIso } from "../utils/dates.js";
+import type { PricingBreakdown } from "./pricing.service.js";
 
 export type TariffLike = Pick<
   IRoomTariff,
@@ -12,6 +13,7 @@ export type TariffLike = Pick<
   | "label"
   | "inclusions"
   | "nightlyRate"
+  | "pricingMode"
   | "validFrom"
   | "validTo"
   | "isActive"
@@ -19,23 +21,48 @@ export type TariffLike = Pick<
   | "sortOrder"
 >;
 
+export function isTariffExpired(
+  tariff: Pick<IRoomTariff, "validTo">,
+  todayIso: string = getHotelTodayIso()
+): boolean {
+  const validTo = tariff.validTo?.trim() || null;
+  return Boolean(validTo && validTo < todayIso);
+}
+
+export function isTariffCurrentlyValid(
+  tariff: Pick<IRoomTariff, "isActive" | "validFrom" | "validTo">,
+  todayIso: string = getHotelTodayIso()
+): boolean {
+  if (!tariff.isActive) return false;
+  const validFrom = tariff.validFrom?.trim() || null;
+  const validTo = tariff.validTo?.trim() || null;
+  if (validFrom && todayIso < validFrom) return false;
+  if (validTo && todayIso > validTo) return false;
+  return true;
+}
+
 export function isTariffApplicableForDates(
   tariff: Pick<IRoomTariff, "isActive" | "validFrom" | "validTo">,
   checkIn?: string,
-  checkOut?: string
+  checkOut?: string,
+  todayIso: string = getHotelTodayIso()
 ): boolean {
   if (!tariff.isActive) return false;
-  if (!checkIn || !checkOut) return true;
-
   const validFrom = tariff.validFrom?.trim() || null;
   const validTo = tariff.validTo?.trim() || null;
 
-  if (validFrom && checkIn < validFrom) {
-    return false;
+  if (!checkIn || !checkOut) {
+    return !isTariffExpired({ validTo }, todayIso);
   }
-  if (validTo) {
-    const lastNight = addDays(checkOut, -1);
-    if (lastNight > validTo) {
+
+  const nights = enumerateStayNights(checkIn, checkOut);
+  if (nights.length === 0) return false;
+
+  for (const night of nights) {
+    if (validFrom && night < validFrom) {
+      return false;
+    }
+    if (validTo && night > validTo) {
       return false;
     }
   }
@@ -66,12 +93,16 @@ export async function getTariffsForRoomsMap(
     .session(options?.session ?? null)
     .lean<TariffLike[]>();
 
+  const todayIso = getHotelTodayIso();
   for (const doc of docs) {
     if (
       options?.activeOnly &&
-      options.checkIn &&
-      options.checkOut &&
-      !isTariffApplicableForDates(doc, options.checkIn, options.checkOut)
+      !isTariffApplicableForDates(
+        doc,
+        options.checkIn,
+        options.checkOut,
+        todayIso
+      )
     ) {
       continue;
     }
@@ -100,10 +131,11 @@ export async function getActiveTariffsForRoom(
 export function buildTariffSnapshot(
   tariff: Pick<
     IRoomTariff,
-    "_id" | "mealPlanCode" | "label" | "inclusions" | "nightlyRate"
+    "_id" | "mealPlanCode" | "label" | "inclusions" | "nightlyRate" | "pricingMode"
   >,
   nights: number,
-  quantity = 1
+  quantity = 1,
+  pricing?: PricingBreakdown
 ): ITariffSnapshot {
   const safeNights = Math.max(1, nights);
   const safeQty = Math.max(1, quantity);
@@ -113,8 +145,20 @@ export function buildTariffSnapshot(
     mealPlanLabel: tariff.label,
     inclusions: [...(tariff.inclusions || [])],
     nightlyRate: tariff.nightlyRate,
+    pricingMode: tariff.pricingMode || "package",
     nights: safeNights,
-    estimatedTotal: tariff.nightlyRate * safeNights * safeQty,
+    estimatedTotal: pricing
+      ? pricing.total
+      : tariff.nightlyRate * safeNights * safeQty,
+    ...(pricing
+      ? {
+          subtotal: pricing.subtotal,
+          gstRate: pricing.gstRate,
+          gstPercent: pricing.gstPercent,
+          gstAmount: pricing.gstAmount,
+          total: pricing.total,
+        }
+      : {}),
     pricingBasis: "per_room_per_night",
   };
 }
@@ -130,12 +174,21 @@ export async function syncRoomDisplayedRateFromTariffs(
     .sort({ isDefault: -1, nightlyRate: 1, sortOrder: 1 })
     .session(session ?? null);
 
-  if (activeTariffs.length === 0) return;
+  const todayIso = getHotelTodayIso();
+  const nonExpired = activeTariffs.filter(
+    (t) => !isTariffExpired(t, todayIso) && (t.pricingMode || "package") !== "addon"
+  );
+  if (nonExpired.length === 0) return;
+
+  const currentlyValid = nonExpired.filter((t) =>
+    isTariffCurrentlyValid(t, todayIso)
+  );
+  const candidates = currentlyValid.length > 0 ? currentlyValid : nonExpired;
 
   const preferred =
-    activeTariffs.find((t) => t.isDefault) ||
-    activeTariffs.find((t) => t.mealPlanCode === "EP") ||
-    activeTariffs[0];
+    candidates.find((t) => t.isDefault) ||
+    candidates.find((t) => t.mealPlanCode === "EP") ||
+    candidates[0];
 
   await RoomType.updateOne(
     { _id: roomTypeId },

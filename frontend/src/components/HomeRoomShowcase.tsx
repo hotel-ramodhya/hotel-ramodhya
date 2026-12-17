@@ -4,15 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { RoomItem } from "@/data/rooms";
+import {
+  filterTariffsForStayDates,
+  formatCurrencyINR,
+  resolvePricingBreakdown,
+} from "@/lib/availability";
 import type { PublicSiteSettings } from "@/lib/public-api";
-
-function formatRateINR(amount: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
 
 function RoomShowcaseRow({
   room,
@@ -33,12 +30,11 @@ function RoomShowcaseRow({
   const currentPhoto = photos[photoIdx] || photos[0];
   const currentImgFailed = Boolean(currentPhoto && failedSrcs[currentPhoto.src]);
 
-  const tariffs = room.tariffs || [];
+  const tariffs = filterTariffsForStayDates(room.tariffs || []);
   const defaultTariff =
     tariffs.find((t) => t.isDefault) || tariffs[0];
-  const displayNightlyRate = defaultTariff
-    ? defaultTariff.nightlyRate
-    : room.displayedRate;
+  const pricing = resolvePricingBreakdown(room, defaultTariff, 1, 1);
+  const displayNightlyRate = pricing.perNightTotal;
 
   const occupancyParts: string[] = [];
   if (typeof room.maxAdults === "number") {
@@ -103,15 +99,20 @@ function RoomShowcaseRow({
             <h3 className="room-showcase__name">{room.name}</h3>
             <p className="room-showcase__loc">{room.hotelName} · Ram Path, Ayodhya</p>
           </div>
-          {typeof displayNightlyRate === "number" && displayNightlyRate > 0 ? (
+          {displayNightlyRate > 0 ? (
             <div className="room-showcase__rate">
               <div className="room-showcase__rate-val">
-                {formatRateINR(displayNightlyRate)}
+                {formatCurrencyINR(displayNightlyRate)}
               </div>
               <p className="room-showcase__rate-label">
+                per night · {pricing.taxInclusiveLabel}
                 {tariffs.length > 1
-                  ? `per night (${defaultTariff?.mealPlanCode || "EP"} · ${tariffs.length} plans)`
-                  : "per night (indicative)"}
+                  ? ` (${defaultTariff?.mealPlanCode || "EP"} · ${tariffs.length} plans)`
+                  : ""}
+              </p>
+              <p className="room-showcase__rate-sub">
+                Base {formatCurrencyINR(pricing.perNightSubtotal)} +{" "}
+                {formatCurrencyINR(pricing.perNightGstAmount)} GST
               </p>
             </div>
           ) : null}

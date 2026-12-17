@@ -6,6 +6,7 @@ import {
   HOME_HERO_SLIDES,
   ROOMS,
   type HeroSlide,
+  type PricingBreakdown,
   type RoomItem,
   type RoomTariffItem,
 } from "@/data/rooms";
@@ -248,6 +249,7 @@ export function getPublicApiBaseUrl(): string {
 }
 
 interface BackendRoomDto {
+  id?: string;
   slug: string;
   name: string;
   hotelName?: string;
@@ -255,6 +257,7 @@ interface BackendRoomDto {
   maxChildren?: number;
   bedDetails?: string;
   displayedRate?: number;
+  displayedPricing?: PricingBreakdown;
   cardImage?: string;
   cardImageAlt?: string;
   breadcrumbImage?: string;
@@ -355,6 +358,7 @@ interface BackendSettingsDto {
 function mapRoomDto(dto: BackendRoomDto): RoomItem {
   const fallback = ROOMS.find((r) => r.slug === dto.slug) || ROOMS[0];
   return {
+    id: dto.id,
     slug: dto.slug,
     name: dto.name,
     hotelName: dto.hotelName || SITE_CONFIG.name,
@@ -362,6 +366,7 @@ function mapRoomDto(dto: BackendRoomDto): RoomItem {
     maxChildren: dto.maxChildren ?? fallback?.maxChildren ?? 1,
     bedDetails: dto.bedDetails || fallback?.bedDetails || "Double / King Bed",
     displayedRate: dto.displayedRate ?? fallback?.displayedRate ?? 2400,
+    displayedPricing: dto.displayedPricing,
     cardImage:
       dto.cardImage ||
       dto.galleryImages?.[0]?.src ||

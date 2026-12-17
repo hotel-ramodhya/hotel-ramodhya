@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import HeroSlider from "@/components/HeroSlider";
+import HomeVideoHero from "@/components/HomeVideoHero";
 import AvailabilityBar from "@/components/AvailabilityBar";
 import HomeAboutShowcase from "@/components/HomeAboutShowcase";
 import HomeRoomShowcase from "@/components/HomeRoomShowcase";
@@ -8,7 +7,6 @@ import HomeHighlightsSection from "@/components/HomeHighlightsSection";
 import GallerySlider from "@/components/GallerySlider";
 import LocationContactSection from "@/components/LocationContactSection";
 import HowToReachSection from "@/components/HowToReachSection";
-import FaqAccordion from "@/components/FaqAccordion";
 import JsonLd from "@/components/JsonLd";
 import { FAQS } from "@/data/faqs";
 import { SITE_URL } from "@/data/site";
@@ -92,8 +90,8 @@ export default async function HomePage() {
       <JsonLd data={jsonLd} />
 
       <main id="main-content">
-        {/* 1. Light Editorial Hero + Large Photo Slider */}
-        <HeroSlider slides={settings.heroSlides} showOverlay />
+        {/* 1. Full-height Vertical Video Hero */}
+        <HomeVideoHero />
 
         {/* 2. Warm Bronze Availability Search Band */}
         <AvailabilityBar id="check-availability" />
@@ -123,37 +121,16 @@ export default async function HomePage() {
           showViewAllLink
         />
 
-        {/* 7. White Contact, Room Enquiry & Map */}
+        {/* 7. White Contact, Map, Room Enquiry & FAQs */}
         <LocationContactSection
           settings={settings}
           rooms={rooms}
+          faqs={homeFaqs}
           variant="white"
           showEnquiryForm
         />
 
         <HowToReachSection directionsUrl={settings.directionsUrl} />
-
-        {/* 9. Soft Gold Frequently Asked Questions */}
-        <section className="section section--warm" aria-label="Frequently Asked Questions">
-          <div className="site-container">
-            <div className="section-header section-header--center" data-aos="fade-down">
-              <h2 className="section-title">Frequently Asked Questions</h2>
-              <div className="section-rule" />
-              <p className="section-subtitle">
-                Quick answers on check-in timings, guest ID requirements, and
-                amenities at Hotel Ramodhya.
-              </p>
-            </div>
-
-            <FaqAccordion faqs={homeFaqs} centered />
-
-            <div className="section-footer-cta section-footer-cta--center">
-              <Link href="/faqs" className="btn btn-outline">
-                View All FAQs
-              </Link>
-            </div>
-          </div>
-        </section>
       </main>
     </>
   );

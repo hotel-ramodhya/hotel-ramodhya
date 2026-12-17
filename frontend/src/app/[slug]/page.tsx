@@ -6,11 +6,11 @@ import Image from "next/image";
 import BreadcrumbBanner from "@/components/BreadcrumbBanner";
 import HeroSlider from "@/components/HeroSlider";
 import BookingEnquiryForm from "@/components/BookingEnquiryForm";
-import RoomTariffsList from "@/components/RoomTariffsList";
 import JsonLd from "@/components/JsonLd";
 import { BLOG_ARTICLES } from "@/data/blogs";
 import { SITE_CONFIG, SITE_URL } from "@/data/site";
 import { fetchPublicBootstrap, fetchPublicRoomBySlug } from "@/lib/public-api";
+import { calculateNights } from "@/lib/availability";
 import {
   absoluteUrl,
   breadcrumbNode,
@@ -50,12 +50,18 @@ export async function generateMetadata({
 
   const room = await fetchPublicRoomBySlug(slug);
   if (room) {
+    const seoMatchesRoom =
+      room.seo.h1?.trim().toLowerCase() === room.name.trim().toLowerCase();
     return buildMetadata({
       path: `/${room.slug}`,
-      title: room.seo.title || `${room.name} | ${SITE_CONFIG.name}`,
+      title:
+        (seoMatchesRoom ? room.seo.title : "") ||
+        `${room.name} on Ram Path, Ayodhya | ${SITE_CONFIG.name}`,
       description: room.seo.description || room.shortSummary,
       keywords: room.seo.keywords,
-      ogTitle: room.seo.ogTitle || room.name,
+      ogTitle:
+        (seoMatchesRoom ? room.seo.ogTitle : "") ||
+        `${room.name} | ${SITE_CONFIG.name}`,
       ogDescription: room.seo.ogDescription || room.shortSummary,
       ogImage: room.galleryImages[0]?.src,
     });
@@ -66,10 +72,16 @@ export async function generateMetadata({
 
 export default async function DynamicSlugPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ checkIn?: string; checkOut?: string }>;
 }) {
-  const { slug } = await params;
+  const [{ slug }, queryParams] = await Promise.all([params, searchParams]);
+  const queryCheckIn =
+    typeof queryParams?.checkIn === "string" ? queryParams.checkIn : undefined;
+  const queryCheckOut =
+    typeof queryParams?.checkOut === "string" ? queryParams.checkOut : undefined;
   const article = BLOG_ARTICLES.find((a) => a.slug === slug);
 
   if (article) {
@@ -167,8 +179,18 @@ export default async function DynamicSlugPage({
     );
   }
 
+  const hasQueryDates = Boolean(
+    queryCheckIn &&
+    queryCheckOut &&
+    calculateNights(queryCheckIn, queryCheckOut) > 0
+  );
+
   const [room, { rooms, settings }] = await Promise.all([
-    fetchPublicRoomBySlug(slug),
+    fetchPublicRoomBySlug(
+      slug,
+      hasQueryDates ? queryCheckIn : undefined,
+      hasQueryDates ? queryCheckOut : undefined
+    ),
     fetchPublicBootstrap(),
   ]);
 
@@ -204,7 +226,7 @@ export default async function DynamicSlugPage({
       <JsonLd data={jsonLd} />
 
       <BreadcrumbBanner
-        title={room.seo.h1 || room.name}
+        title={room.name}
         subtitle={room.seo.h2 || "Comfortable stay on Ram Path, Ayodhya"}
       />
 
@@ -214,11 +236,6 @@ export default async function DynamicSlugPage({
             <HeroSlider slides={room.galleryImages} showOverlay={false} />
 
             <div className="room-detail-summary">
-              {typeof room.displayedRate === "number" && room.displayedRate > 0 ? (
-                <span>
-                  <strong>Rate:</strong> ₹{room.displayedRate.toLocaleString("en-IN")} / night (indicative)
-                </span>
-              ) : null}
               {typeof room.maxAdults === "number" ? (
                 <span>
                   <strong>Occupancy:</strong> Up to {room.maxAdults} adults
@@ -241,8 +258,6 @@ export default async function DynamicSlugPage({
               <div data-aos="fade-up">
                 <h2>{room.name}</h2>
                 <p>{room.description}</p>
-
-                <RoomTariffsList tariffs={room.tariffs} />
 
                 {room.features.length > 0 ? (
                   <>
@@ -298,7 +313,9 @@ export default async function DynamicSlugPage({
                 }
               >
                 <BookingEnquiryForm
+                  key={room.slug}
                   defaultRoomSlug={room.slug}
+                  lockedRoom={room}
                   rooms={rooms}
                   heading={`Enquire for ${room.name}`}
                   description=""

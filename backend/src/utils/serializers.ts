@@ -2,13 +2,50 @@ import type { IAmenity } from "../models/Amenity.js";
 import type { IAmenityCategory } from "../models/AmenityCategory.js";
 import type { IAttraction } from "../models/Attraction.js";
 import type { IBooking } from "../models/Booking.js";
-import type { IEnquiry, ITariffSnapshot } from "../models/Enquiry.js";
+import type {
+  IEnquiry,
+  IPricingSnapshot,
+  ITariffSnapshot,
+} from "../models/Enquiry.js";
 import type { IRoomTariff } from "../models/RoomTariff.js";
 import type { IRoomType } from "../models/RoomType.js";
 import type { ISiteSettings } from "../models/SiteSettings.js";
 import type { RoomAvailabilitySource } from "../services/availability.service.js";
-import type { TariffLike } from "../services/tariff.service.js";
-import { deriveBookingStayStatus } from "./dates.js";
+import {
+  calculateStayPricing,
+  type PricingBreakdown,
+} from "../services/pricing.service.js";
+import { isTariffExpired, type TariffLike } from "../services/tariff.service.js";
+import { deriveBookingStayStatus, getHotelTodayIso } from "./dates.js";
+
+export function serializePricingSnapshot(
+  snapshot?: IPricingSnapshot | PricingBreakdown | null
+) {
+  if (!snapshot) return undefined;
+  return {
+    currency: snapshot.currency || "INR",
+    pricingMode: snapshot.pricingMode,
+    nights: snapshot.nights,
+    rooms: snapshot.rooms,
+    perNightRoomCharge: snapshot.perNightRoomCharge,
+    perNightTariffCharge: snapshot.perNightTariffCharge,
+    perNightSubtotal: snapshot.perNightSubtotal,
+    perNightGstAmount: snapshot.perNightGstAmount,
+    perNightTotal: snapshot.perNightTotal,
+    roomCharge: snapshot.roomCharge,
+    tariffCharge: snapshot.tariffCharge,
+    hasAdditionalTariff: Boolean(snapshot.hasAdditionalTariff),
+    subtotal: snapshot.subtotal,
+    gstRate: snapshot.gstRate,
+    gstPercent: snapshot.gstPercent,
+    gstAmount: snapshot.gstAmount,
+    total: snapshot.total,
+    taxInclusiveLabel: snapshot.taxInclusiveLabel || "Incl. 5% GST",
+    isPackageRate: Boolean(snapshot.isPackageRate),
+    ...(snapshot.planCode ? { planCode: snapshot.planCode } : {}),
+    ...(snapshot.planLabel ? { planLabel: snapshot.planLabel } : {}),
+  };
+}
 
 export function serializeTariffSnapshot(
   snapshot?: ITariffSnapshot | null
@@ -20,13 +57,34 @@ export function serializeTariffSnapshot(
     mealPlanLabel: snapshot.mealPlanLabel,
     inclusions: snapshot.inclusions || [],
     nightlyRate: snapshot.nightlyRate,
+    ...(snapshot.pricingMode ? { pricingMode: snapshot.pricingMode } : {}),
     nights: snapshot.nights,
     estimatedTotal: snapshot.estimatedTotal,
+    ...(snapshot.subtotal !== undefined ? { subtotal: snapshot.subtotal } : {}),
+    ...(snapshot.gstRate !== undefined ? { gstRate: snapshot.gstRate } : {}),
+    ...(snapshot.gstPercent !== undefined ? { gstPercent: snapshot.gstPercent } : {}),
+    ...(snapshot.gstAmount !== undefined ? { gstAmount: snapshot.gstAmount } : {}),
+    ...(snapshot.total !== undefined ? { total: snapshot.total } : {}),
     pricingBasis: snapshot.pricingBasis || "per_room_per_night",
   };
 }
 
-export function serializeRoomTariff(tariff: IRoomTariff | TariffLike) {
+export function serializeRoomTariff(
+  tariff: IRoomTariff | TariffLike,
+  roomNightlyRate = 0,
+  nights = 1,
+  todayIso: string = getHotelTodayIso()
+) {
+  const pricingMode = tariff.pricingMode || "package";
+  const pricing = calculateStayPricing({
+    roomNightlyRate,
+    tariffNightlyRate: tariff.nightlyRate,
+    tariffPricingMode: pricingMode,
+    nights,
+    rooms: 1,
+    planCode: tariff.mealPlanCode,
+    planLabel: tariff.label,
+  });
   return {
     id: tariff._id.toString(),
     roomTypeId: tariff.roomTypeId.toString(),
@@ -34,24 +92,43 @@ export function serializeRoomTariff(tariff: IRoomTariff | TariffLike) {
     label: tariff.label,
     inclusions: tariff.inclusions || [],
     nightlyRate: tariff.nightlyRate,
+    pricingMode,
     validFrom: tariff.validFrom || null,
     validTo: tariff.validTo || null,
     isActive: tariff.isActive,
+    isExpired: isTariffExpired(tariff, todayIso),
     isDefault: tariff.isDefault,
     sortOrder: tariff.sortOrder,
+    pricing,
   };
 }
 
-export function serializePublicTariff(tariff: IRoomTariff | TariffLike) {
+export function serializePublicTariff(
+  tariff: IRoomTariff | TariffLike,
+  roomNightlyRate = 0,
+  nights = 1
+) {
+  const pricingMode = tariff.pricingMode || "package";
+  const pricing = calculateStayPricing({
+    roomNightlyRate,
+    tariffNightlyRate: tariff.nightlyRate,
+    tariffPricingMode: pricingMode,
+    nights,
+    rooms: 1,
+    planCode: tariff.mealPlanCode,
+    planLabel: tariff.label,
+  });
   return {
     id: tariff._id.toString(),
     mealPlanCode: tariff.mealPlanCode,
     label: tariff.label,
     inclusions: tariff.inclusions || [],
     nightlyRate: tariff.nightlyRate,
+    pricingMode,
     validFrom: tariff.validFrom || null,
     validTo: tariff.validTo || null,
     isDefault: tariff.isDefault,
+    pricing,
   };
 }
 
@@ -73,6 +150,7 @@ export function serializeBooking(
     email: booking.email || "",
     roomTypeId: booking.roomTypeId.toString(),
     tariffSnapshot: serializeTariffSnapshot(booking.tariffSnapshot),
+    pricingSnapshot: serializePricingSnapshot(booking.pricingSnapshot),
     checkIn: booking.checkIn,
     checkOut: booking.checkOut,
     quantity: booking.quantity,
@@ -100,6 +178,7 @@ export function serializeEnquiry(enquiry: IEnquiry) {
     roomSlug: enquiry.roomSlug || "",
     preferredRoomName: enquiry.preferredRoomName || "",
     tariffSnapshot: serializeTariffSnapshot(enquiry.tariffSnapshot),
+    pricingSnapshot: serializePricingSnapshot(enquiry.pricingSnapshot),
     checkIn: enquiry.checkIn,
     checkOut: enquiry.checkOut,
     adults: enquiry.adults,
@@ -116,8 +195,26 @@ export function serializeEnquiry(enquiry: IEnquiry) {
 export function serializeAdminRoom(
   room: IRoomType | RoomAvailabilitySource,
   peakCommitment?: { peakBooked: number; peakDate: string | null },
-  tariffs?: Array<IRoomTariff | TariffLike>
+  tariffs?: Array<IRoomTariff | TariffLike>,
+  nights = 1
 ) {
+  const todayIso = getHotelTodayIso();
+  const activeValidTariffs = (tariffs || []).filter(
+    (t) => t.isActive && !isTariffExpired(t, todayIso)
+  );
+  const preferredTariff =
+    activeValidTariffs.find((t) => t.isDefault) ||
+    activeValidTariffs.find((t) => t.mealPlanCode === "EP") ||
+    activeValidTariffs[0];
+  const displayedPricing = calculateStayPricing({
+    roomNightlyRate: room.displayedRate,
+    tariffNightlyRate: preferredTariff?.nightlyRate,
+    tariffPricingMode: preferredTariff?.pricingMode,
+    nights,
+    rooms: 1,
+    planCode: preferredTariff?.mealPlanCode || "EP",
+    planLabel: preferredTariff?.label || "Room Only (EP)",
+  });
   return {
     id: room._id.toString(),
     slug: room.slug,
@@ -129,6 +226,7 @@ export function serializeAdminRoom(
     maxChildren: room.maxChildren,
     bedDetails: room.bedDetails,
     displayedRate: room.displayedRate,
+    displayedPricing,
     shortSummary: room.shortSummary,
     description: room.description,
     highlights: room.highlights,
@@ -144,7 +242,11 @@ export function serializeAdminRoom(
     sortOrder: room.sortOrder,
     peakBooked: peakCommitment?.peakBooked ?? 0,
     peakDate: peakCommitment?.peakDate ?? null,
-    tariffs: tariffs ? tariffs.map(serializeRoomTariff) : undefined,
+    tariffs: tariffs
+      ? tariffs.map((t) =>
+          serializeRoomTariff(t, room.displayedRate, nights, todayIso)
+        )
+      : undefined,
   };
 }
 

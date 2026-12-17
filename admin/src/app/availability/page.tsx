@@ -229,8 +229,16 @@ export default function AvailabilityPage() {
                           {summary.room.name}
                         </h3>
                         <div className="cell-secondary">
-                          {formatCurrencyINR(summary.room.displayedRate)} /
-                          night ·{" "}
+                          {formatCurrencyINR(
+                            summary.room.displayedPricing?.perNightTotal ??
+                              summary.room.displayedRate
+                          )}{" "}
+                          / night (Incl. GST) ·{" "}
+                          {summary.room.displayedPricing
+                            ? `Stay: ${formatCurrencyINR(
+                                summary.room.displayedPricing.total
+                              )} · `
+                            : ""}
                           {summary.room.isPublished
                             ? "Published"
                             : "Hidden on site"}
@@ -295,7 +303,6 @@ export default function AvailabilityPage() {
                             roomTypeId: summary.room.id,
                             checkIn: data.checkIn,
                             checkOut: data.checkOut,
-                            source: "phone",
                           });
                           setBookingModalOpen(true);
                         }}

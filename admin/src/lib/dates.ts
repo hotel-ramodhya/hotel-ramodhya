@@ -73,9 +73,52 @@ export function formatShortDate(isoDate: string): string {
 }
 
 export function formatCurrencyINR(amount: number): string {
+  const rounded = Math.round((amount + Number.EPSILON) * 100) / 100;
+  const hasFraction = Math.abs(rounded - Math.round(rounded)) >= 0.005;
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0,
+  }).format(rounded);
+}
+
+export function isTariffExpired(
+  validTo?: string | null,
+  todayIso: string = getTodayIso()
+): boolean {
+  const trimmed = validTo?.trim();
+  return Boolean(trimmed && trimmed < todayIso);
+}
+
+export function isTariffApplicableForDates(
+  tariff: { isActive: boolean; validFrom?: string | null; validTo?: string | null },
+  checkIn?: string,
+  checkOut?: string,
+  todayIso: string = getTodayIso()
+): boolean {
+  if (!tariff.isActive) return false;
+  const validFrom = tariff.validFrom?.trim() || null;
+  const validTo = tariff.validTo?.trim() || null;
+  if (!checkIn || !checkOut) {
+    return !isTariffExpired(validTo, todayIso);
+  }
+  const nights = calculateNights(checkIn, checkOut);
+  if (nights <= 0) return false;
+  const lastNight = addDays(checkOut, -1);
+  if (validFrom && checkIn < validFrom) return false;
+  if (validTo && lastNight > validTo) return false;
+  return true;
+}
+
+export function formatBookingSource(source?: string | null): string {
+  const raw = (source || "").trim();
+  if (!raw) return "Direct";
+  const legacyMap: Record<string, string> = {
+    walk_in: "Walk-in",
+    phone: "Phone",
+    direct: "Direct Desk",
+    enquiry: "Website Enquiry",
+  };
+  return legacyMap[raw] || raw;
 }

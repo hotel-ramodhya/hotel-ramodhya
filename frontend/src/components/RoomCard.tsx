@@ -6,6 +6,10 @@ import Image from "next/image";
 import type { RoomItem } from "@/data/rooms";
 import {
   buildRoomDetailHref,
+  calculateNights,
+  filterTariffsForStayDates,
+  formatCurrencyINR,
+  resolvePricingBreakdown,
   type AvailabilityQuery,
   type RoomAvailabilityStatus,
 } from "@/lib/availability";
@@ -17,14 +21,6 @@ interface RoomCardProps {
   availabilityNote?: string;
 }
 
-function formatRateINR(amount: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 export default function RoomCard({
   room,
   availabilityQuery,
@@ -33,11 +29,23 @@ export default function RoomCard({
 }: RoomCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const tariffs = room.tariffs || [];
+  const tariffs = filterTariffsForStayDates(
+    room.tariffs || [],
+    availabilityQuery?.checkIn,
+    availabilityQuery?.checkOut
+  );
   const defaultTariff = tariffs.find((t) => t.isDefault) || tariffs[0];
-  const displayNightlyRate = defaultTariff
-    ? defaultTariff.nightlyRate
-    : room.displayedRate;
+  const stayNights =
+    availabilityQuery?.checkIn && availabilityQuery?.checkOut
+      ? calculateNights(availabilityQuery.checkIn, availabilityQuery.checkOut)
+      : 0;
+  const pricing = resolvePricingBreakdown(
+    room,
+    defaultTariff,
+    stayNights > 0 ? stayNights : 1,
+    1
+  );
+  const displayNightlyRate = pricing.perNightTotal;
 
   const queryWithPlan: Partial<AvailabilityQuery> | undefined = defaultTariff
     ? { ...(availabilityQuery || {}), mealPlan: defaultTariff.mealPlanCode }
@@ -99,16 +107,28 @@ export default function RoomCard({
               {room.hotelName} · Ram Path, Ayodhya
             </p>
           </div>
-          {typeof displayNightlyRate === "number" && displayNightlyRate > 0 ? (
+          {displayNightlyRate > 0 ? (
             <div className="room-row__rate">
               <div className="room-row__rate-val">
-                {formatRateINR(displayNightlyRate)}
+                {formatCurrencyINR(displayNightlyRate)}
               </div>
               <p className="room-row__rate-label">
+                per night · {pricing.taxInclusiveLabel}
                 {tariffs.length > 1
-                  ? `per night (${defaultTariff?.mealPlanCode || "EP"} · ${tariffs.length} plans)`
-                  : "per night (indicative)"}
+                  ? ` (${defaultTariff?.mealPlanCode || "EP"} · ${tariffs.length} plans)`
+                  : ""}
               </p>
+              {stayNights > 0 ? (
+                <p className="room-row__rate-sub">
+                  {formatCurrencyINR(pricing.total)} total for {stayNights}{" "}
+                  {stayNights === 1 ? "night" : "nights"} (Incl. GST)
+                </p>
+              ) : (
+                <p className="room-row__rate-sub">
+                  Base {formatCurrencyINR(pricing.perNightSubtotal)} +{" "}
+                  {formatCurrencyINR(pricing.perNightGstAmount)} GST
+                </p>
+              )}
             </div>
           ) : null}
         </div>
@@ -141,11 +161,12 @@ export default function RoomCard({
 
         {tariffs.length > 0 ? (
           <p className="room-row__note">
-            Meal plans:{" "}
+            Meal plans (Incl. GST):{" "}
             {tariffs
-              .map(
-                (t) => `${t.mealPlanCode} (${formatRateINR(t.nightlyRate)}/n)`
-              )
+              .map((t) => {
+                const planPricing = resolvePricingBreakdown(room, t, 1, 1);
+                return `${t.mealPlanCode} (${formatCurrencyINR(planPricing.perNightTotal)}/night)`;
+              })
               .join(" · ")}
           </p>
         ) : null}

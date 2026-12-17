@@ -8,14 +8,19 @@ import {
 } from "../middleware/auth.js";
 import { Booking } from "../models/Booking.js";
 import { nextReferenceNumber } from "../models/Counter.js";
-import type { ITariffSnapshot } from "../models/Enquiry.js";
+import { Enquiry, type IPricingSnapshot, type ITariffSnapshot } from "../models/Enquiry.js";
 import { RoomTariff } from "../models/RoomTariff.js";
+import { RoomType } from "../models/RoomType.js";
 import { SiteSettings } from "../models/SiteSettings.js";
 import {
   assertRoomCapacityAvailable,
   lockRoomTypesInOrder,
 } from "../services/availability.service.js";
-import { buildTariffSnapshot } from "../services/tariff.service.js";
+import { calculateStayPricing } from "../services/pricing.service.js";
+import {
+  buildTariffSnapshot,
+  isTariffApplicableForDates,
+} from "../services/tariff.service.js";
 import {
   buildBookingStayStatusFilter,
   calculateNights,
@@ -29,7 +34,10 @@ import {
   ConflictError,
   NotFoundError,
 } from "../utils/errors.js";
-import { serializeBooking } from "../utils/serializers.js";
+import {
+  serializeBooking,
+  serializePricingSnapshot,
+} from "../utils/serializers.js";
 
 const router = Router();
 
@@ -63,7 +71,12 @@ const createBookingSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(50),
   adults: z.coerce.number().int().min(1).max(30).optional().default(2),
   children: z.coerce.number().int().min(0).max(30).optional().default(0),
-  source: z.enum(["phone", "walk_in", "direct"]).optional().default("phone"),
+  source: z
+    .string()
+    .trim()
+    .max(80, "Booking source must be 80 characters or fewer.")
+    .optional()
+    .transform((val) => val || "Direct"),
   internalNotes: z.string().trim().max(2000).optional().default(""),
 });
 
@@ -88,6 +101,11 @@ const updateBookingSchema = z.object({
   checkIn: z.string().trim(),
   checkOut: z.string().trim(),
   quantity: z.coerce.number().int().min(1).max(50),
+  source: z
+    .string()
+    .trim()
+    .max(80, "Booking source must be 80 characters or fewer.")
+    .optional(),
   internalNotes: z.string().trim().max(2000).optional().default(""),
 });
 
@@ -188,6 +206,99 @@ router.get(
 );
 
 router.get(
+  "/quote",
+  asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, private");
+    const roomTypeId = String(req.query.roomTypeId || "").trim();
+    const tariffId = String(req.query.tariffId || "").trim();
+    const enquiryId = String(req.query.enquiryId || "").trim();
+    const checkIn = String(req.query.checkIn || "").trim();
+    const checkOut = String(req.query.checkOut || "").trim();
+    const quantity = Math.max(1, Math.min(50, Number(req.query.quantity || 1) || 1));
+
+    if (!mongoose.isValidObjectId(roomTypeId)) {
+      throw new BadRequestError("Please select a valid room type.");
+    }
+    validateStayDates(checkIn, checkOut, { allowPastCheckIn: true });
+    const nights = calculateNights(checkIn, checkOut);
+
+    const roomType = await RoomType.findById(roomTypeId).lean();
+    if (!roomType) {
+      throw new NotFoundError("Room type not found.");
+    }
+
+    if (tariffId) {
+      if (!mongoose.isValidObjectId(tariffId)) {
+        throw new BadRequestError("Please select a valid tariff plan.");
+      }
+      const tariff = await RoomTariff.findOne({
+        _id: tariffId,
+        roomTypeId: roomType._id,
+      }).lean();
+      if (!tariff) {
+        throw new BadRequestError(
+          "Selected tariff plan does not belong to this room type."
+        );
+      }
+      const applicable = isTariffApplicableForDates(tariff, checkIn, checkOut);
+      const pricing = calculateStayPricing({
+        roomNightlyRate: roomType.displayedRate,
+        tariffNightlyRate: tariff.nightlyRate,
+        tariffPricingMode: tariff.pricingMode || "package",
+        nights,
+        rooms: quantity,
+        planCode: tariff.mealPlanCode,
+        planLabel: tariff.label,
+      });
+      res.json({
+        pricing: serializePricingSnapshot(pricing),
+        tariffApplicable: applicable,
+        tariffError: applicable
+          ? undefined
+          : "Selected tariff plan is inactive or expired for the chosen stay dates.",
+      });
+      return;
+    }
+
+    if (enquiryId && mongoose.isValidObjectId(enquiryId)) {
+      const enquiry = await Enquiry.findById(enquiryId).lean();
+      if (
+        enquiry?.tariffSnapshot &&
+        (!enquiry.roomTypeId ||
+          enquiry.roomTypeId.toString() === roomType._id.toString())
+      ) {
+        const pricing = calculateStayPricing({
+          roomNightlyRate: roomType.displayedRate,
+          tariffNightlyRate: enquiry.tariffSnapshot.nightlyRate,
+          tariffPricingMode: enquiry.tariffSnapshot.pricingMode || "package",
+          nights,
+          rooms: quantity,
+          planCode: enquiry.tariffSnapshot.mealPlanCode,
+          planLabel: enquiry.tariffSnapshot.mealPlanLabel,
+        });
+        res.json({
+          pricing: serializePricingSnapshot(pricing),
+          tariffApplicable: true,
+        });
+        return;
+      }
+    }
+
+    const pricing = calculateStayPricing({
+      roomNightlyRate: roomType.displayedRate,
+      nights,
+      rooms: quantity,
+      planCode: "EP",
+      planLabel: "Room Only (EP)",
+    });
+    res.json({
+      pricing: serializePricingSnapshot(pricing),
+      tariffApplicable: true,
+    });
+  })
+);
+
+router.get(
   "/:id",
   asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store, private");
@@ -237,7 +348,10 @@ router.post(
         session
       );
 
+      const nights = calculateNights(parsed.checkIn, parsed.checkOut);
       let tariffSnapshot: ITariffSnapshot | undefined;
+      let pricingSnapshot: IPricingSnapshot;
+
       if (parsed.tariffId) {
         if (!mongoose.isValidObjectId(parsed.tariffId)) {
           throw new BadRequestError("Please select a valid tariff plan.");
@@ -251,8 +365,34 @@ router.post(
             "Selected tariff plan does not belong to this room type."
           );
         }
-        const nights = calculateNights(parsed.checkIn, parsed.checkOut);
-        tariffSnapshot = buildTariffSnapshot(tariff, nights, parsed.quantity);
+        if (!isTariffApplicableForDates(tariff, parsed.checkIn, parsed.checkOut)) {
+          throw new BadRequestError(
+            "Selected tariff plan is inactive or does not cover the full stay dates."
+          );
+        }
+        pricingSnapshot = calculateStayPricing({
+          roomNightlyRate: roomType.displayedRate,
+          tariffNightlyRate: tariff.nightlyRate,
+          tariffPricingMode: tariff.pricingMode || "package",
+          nights,
+          rooms: parsed.quantity,
+          planCode: tariff.mealPlanCode,
+          planLabel: tariff.label,
+        });
+        tariffSnapshot = buildTariffSnapshot(
+          tariff,
+          nights,
+          parsed.quantity,
+          pricingSnapshot
+        );
+      } else {
+        pricingSnapshot = calculateStayPricing({
+          roomNightlyRate: roomType.displayedRate,
+          nights,
+          rooms: parsed.quantity,
+          planCode: "EP",
+          planLabel: "Room Only (EP)",
+        });
       }
 
       const reference = await nextReferenceNumber(
@@ -271,6 +411,7 @@ router.post(
             email: parsed.email,
             roomTypeId: roomType._id,
             tariffSnapshot,
+            pricingSnapshot,
             checkIn: parsed.checkIn,
             checkOut: parsed.checkOut,
             quantity: parsed.quantity,
@@ -351,10 +492,17 @@ router.patch(
       if (parsed.guestName !== undefined) existing.guestName = parsed.guestName;
       if (parsed.phone !== undefined) existing.phone = parsed.phone;
       if (parsed.email !== undefined) existing.email = parsed.email ?? "";
+      if (parsed.source !== undefined && parsed.source.trim()) {
+        existing.source = parsed.source.trim();
+      }
 
       const nights = calculateNights(parsed.checkIn, parsed.checkOut);
       const roomChanged =
         existing.roomTypeId.toString() !== targetRoom._id.toString();
+      const datesChanged =
+        existing.checkIn !== parsed.checkIn ||
+        existing.checkOut !== parsed.checkOut;
+      const quantityChanged = existing.quantity !== parsed.quantity;
 
       if (parsed.tariffId) {
         if (!mongoose.isValidObjectId(parsed.tariffId)) {
@@ -369,25 +517,107 @@ router.patch(
             "Selected tariff plan does not belong to this room type."
           );
         }
+        if (!isTariffApplicableForDates(tariff, parsed.checkIn, parsed.checkOut)) {
+          throw new BadRequestError(
+            "Selected tariff plan is inactive or does not cover the updated stay dates."
+          );
+        }
+        const pricingSnapshot = calculateStayPricing({
+          roomNightlyRate: targetRoom.displayedRate,
+          tariffNightlyRate: tariff.nightlyRate,
+          tariffPricingMode: tariff.pricingMode || "package",
+          nights,
+          rooms: parsed.quantity,
+          planCode: tariff.mealPlanCode,
+          planLabel: tariff.label,
+        });
         existing.tariffSnapshot = buildTariffSnapshot(
           tariff,
           nights,
-          parsed.quantity
+          parsed.quantity,
+          pricingSnapshot
         );
-      } else if (existing.tariffSnapshot && !roomChanged) {
-        existing.tariffSnapshot = {
-          tariffId: existing.tariffSnapshot.tariffId,
-          mealPlanCode: existing.tariffSnapshot.mealPlanCode,
-          mealPlanLabel: existing.tariffSnapshot.mealPlanLabel,
-          inclusions: [...(existing.tariffSnapshot.inclusions || [])],
-          nightlyRate: existing.tariffSnapshot.nightlyRate,
-          nights,
-          estimatedTotal:
-            existing.tariffSnapshot.nightlyRate * nights * parsed.quantity,
-          pricingBasis: "per_room_per_night",
-        };
-      } else if (roomChanged) {
-        existing.tariffSnapshot = undefined;
+        existing.pricingSnapshot = pricingSnapshot;
+      } else if (datesChanged || quantityChanged || roomChanged) {
+        if (existing.tariffSnapshot && !roomChanged) {
+          if (datesChanged && existing.tariffSnapshot.tariffId) {
+            const linkedTariff = await RoomTariff.findById(
+              existing.tariffSnapshot.tariffId
+            ).session(session);
+            if (
+              linkedTariff &&
+              !isTariffApplicableForDates(
+                linkedTariff,
+                parsed.checkIn,
+                parsed.checkOut
+              )
+            ) {
+              throw new BadRequestError(
+                "This booking's meal plan is not valid for the updated dates. Please select a valid plan."
+              );
+            }
+          }
+
+          if (existing.pricingSnapshot) {
+            const pricingSnapshot = calculateStayPricing({
+              roomNightlyRate: targetRoom.displayedRate,
+              tariffNightlyRate: existing.tariffSnapshot.nightlyRate,
+              tariffPricingMode:
+                existing.tariffSnapshot.pricingMode || "package",
+              nights,
+              rooms: parsed.quantity,
+              planCode: existing.tariffSnapshot.mealPlanCode,
+              planLabel: existing.tariffSnapshot.mealPlanLabel,
+            });
+            existing.pricingSnapshot = pricingSnapshot;
+            existing.tariffSnapshot = {
+              tariffId: existing.tariffSnapshot.tariffId,
+              mealPlanCode: existing.tariffSnapshot.mealPlanCode,
+              mealPlanLabel: existing.tariffSnapshot.mealPlanLabel,
+              inclusions: [...(existing.tariffSnapshot.inclusions || [])],
+              nightlyRate: existing.tariffSnapshot.nightlyRate,
+              pricingMode: existing.tariffSnapshot.pricingMode || "package",
+              nights,
+              estimatedTotal: pricingSnapshot.total,
+              subtotal: pricingSnapshot.subtotal,
+              gstRate: pricingSnapshot.gstRate,
+              gstPercent: pricingSnapshot.gstPercent,
+              gstAmount: pricingSnapshot.gstAmount,
+              total: pricingSnapshot.total,
+              pricingBasis: "per_room_per_night",
+            };
+          } else {
+            // Preserve pre-GST historical pricing basis when adjusting legacy booking nights/qty
+            existing.tariffSnapshot = {
+              tariffId: existing.tariffSnapshot.tariffId,
+              mealPlanCode: existing.tariffSnapshot.mealPlanCode,
+              mealPlanLabel: existing.tariffSnapshot.mealPlanLabel,
+              inclusions: [...(existing.tariffSnapshot.inclusions || [])],
+              nightlyRate: existing.tariffSnapshot.nightlyRate,
+              nights,
+              estimatedTotal:
+                existing.tariffSnapshot.nightlyRate * nights * parsed.quantity,
+              pricingBasis: "per_room_per_night",
+            };
+          }
+        } else if (roomChanged) {
+          existing.tariffSnapshot = undefined;
+          existing.pricingSnapshot = calculateStayPricing({
+            roomNightlyRate: targetRoom.displayedRate,
+            nights,
+            rooms: parsed.quantity,
+            planCode: "EP",
+            planLabel: "Room Only (EP)",
+          });
+        } else if (existing.pricingSnapshot) {
+          existing.pricingSnapshot = calculateStayPricing({
+            roomNightlyRate: existing.pricingSnapshot.perNightRoomCharge,
+            nights,
+            rooms: parsed.quantity,
+            planCode: existing.pricingSnapshot.planCode || "EP",
+            planLabel: existing.pricingSnapshot.planLabel || "Room Only (EP)",
+          });
+        }
       }
 
       existing.roomTypeId = targetRoom._id;

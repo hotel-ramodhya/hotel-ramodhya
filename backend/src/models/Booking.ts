@@ -1,8 +1,13 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
-import { tariffSnapshotSchema, type ITariffSnapshot } from "./Enquiry.js";
+import {
+  pricingSnapshotSchema,
+  tariffSnapshotSchema,
+  type IPricingSnapshot,
+  type ITariffSnapshot,
+} from "./Enquiry.js";
 
 export type BookingStatus = "confirmed" | "cancelled";
-export type BookingSource = "phone" | "walk_in" | "enquiry" | "direct";
+export type BookingSource = string;
 
 export interface IBooking extends Document {
   reference: string;
@@ -11,6 +16,7 @@ export interface IBooking extends Document {
   email: string;
   roomTypeId: Types.ObjectId;
   tariffSnapshot?: ITariffSnapshot;
+  pricingSnapshot?: IPricingSnapshot;
   checkIn: string;
   checkOut: string;
   quantity: number;
@@ -38,6 +44,7 @@ const bookingSchema = new Schema<IBooking>(
       index: true,
     },
     tariffSnapshot: { type: tariffSnapshotSchema, default: undefined },
+    pricingSnapshot: { type: pricingSnapshotSchema, default: undefined },
     checkIn: { type: String, required: true, index: true },
     checkOut: { type: String, required: true, index: true },
     quantity: { type: Number, required: true, min: 1 },
@@ -51,8 +58,9 @@ const bookingSchema = new Schema<IBooking>(
     },
     source: {
       type: String,
-      enum: ["phone", "walk_in", "enquiry", "direct"],
-      default: "phone",
+      trim: true,
+      maxlength: 80,
+      default: "Direct",
     },
     linkedEnquiryId: {
       type: Schema.Types.ObjectId,

@@ -14,6 +14,32 @@ export interface MediaRef {
   height?: number;
 }
 
+export type PricingMode = "room_only" | "package" | "addon";
+
+export interface PricingBreakdown {
+  currency: "INR";
+  pricingMode: PricingMode;
+  nights: number;
+  rooms: number;
+  perNightRoomCharge: number;
+  perNightTariffCharge: number;
+  perNightSubtotal: number;
+  perNightGstAmount: number;
+  perNightTotal: number;
+  roomCharge: number;
+  tariffCharge: number;
+  hasAdditionalTariff: boolean;
+  subtotal: number;
+  gstRate: number;
+  gstPercent: number;
+  gstAmount: number;
+  total: number;
+  taxInclusiveLabel: string;
+  isPackageRate: boolean;
+  planCode?: string;
+  planLabel?: string;
+}
+
 export interface RoomTariff {
   id: string;
   roomTypeId: string;
@@ -21,11 +47,14 @@ export interface RoomTariff {
   label: string;
   inclusions: string[];
   nightlyRate: number;
+  pricingMode?: "package" | "addon";
   validFrom: string | null;
   validTo: string | null;
   isActive: boolean;
+  isExpired?: boolean;
   isDefault: boolean;
   sortOrder: number;
+  pricing?: PricingBreakdown;
 }
 
 export interface TariffSnapshot {
@@ -34,8 +63,14 @@ export interface TariffSnapshot {
   mealPlanLabel: string;
   inclusions: string[];
   nightlyRate: number;
+  pricingMode?: "package" | "addon";
   nights: number;
   estimatedTotal: number;
+  subtotal?: number;
+  gstRate?: number;
+  gstPercent?: number;
+  gstAmount?: number;
+  total?: number;
   pricingBasis: "per_room_per_night";
 }
 
@@ -50,6 +85,7 @@ export interface RoomType {
   maxChildren: number;
   bedDetails: string;
   displayedRate: number;
+  displayedPricing?: PricingBreakdown;
   shortSummary: string;
   description: string;
   highlights: string[];
@@ -67,7 +103,7 @@ export type BookingStayStatus =
   | "in_home"
   | "departured"
   | "cancelled";
-export type BookingSource = "phone" | "walk_in" | "enquiry" | "direct";
+export type BookingSource = string;
 
 export interface Booking {
   id: string;
@@ -77,6 +113,7 @@ export interface Booking {
   email: string;
   roomTypeId: string;
   tariffSnapshot?: TariffSnapshot;
+  pricingSnapshot?: PricingBreakdown;
   checkIn: string;
   checkOut: string;
   quantity: number;
@@ -104,6 +141,7 @@ export interface Enquiry {
   roomSlug: string;
   preferredRoomName: string;
   tariffSnapshot?: TariffSnapshot;
+  pricingSnapshot?: PricingBreakdown;
   checkIn: string;
   checkOut: string;
   adults: number;

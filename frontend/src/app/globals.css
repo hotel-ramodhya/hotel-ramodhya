@@ -24,6 +24,7 @@
   --radius-md: 6px;
   --gutter: 72px;
   --container-max: 1440px;
+  --header-height: 77px;
   --font-display: var(--font-newsreader), "Newsreader", Georgia, serif;
   --font-body: var(--font-dm-sans), "DM Sans", system-ui, -apple-system, sans-serif;
 }
@@ -2120,10 +2121,53 @@ summary:focus-visible {
   gap: 6px;
 }
 
-.enquiry-form__field label {
+.enquiry-form__field label,
+.enquiry-form__label {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-dark);
+}
+
+.enquiry-form__readonly {
+  width: 100%;
+  padding: 10px 12px;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-white);
+  color: var(--ink-dark);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.enquiry-availability-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-white);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-dark);
+}
+
+.enquiry-availability-note i {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.enquiry-availability-note--unavailable {
+  background: #fdf2ee;
+  border-color: #d99b82;
+  color: var(--danger);
+}
+
+.enquiry-availability-note--unavailable i {
+  color: var(--danger);
 }
 
 .enquiry-form__field input,
@@ -2837,6 +2881,7 @@ summary:focus-visible {
 @media (max-width: 640px) {
   :root {
     --gutter: 20px;
+    --header-height: 67px;
   }
 
   .site-header__inner {
@@ -3273,6 +3318,491 @@ summary:focus-visible {
   color: var(--accent-text);
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* =========================================
+   FULL-HEIGHT VERTICAL VIDEO HERO
+   ========================================= */
+.hero-video {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-dark-bronze);
+  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100svh - var(--header-height));
+  display: flex;
+  align-items: center;
+  padding: clamp(24px, 3vw, 44px) 0;
+}
+
+.hero-video::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    95deg,
+    rgba(43, 22, 13, 0.94) 0%,
+    rgba(61, 33, 21, 0.82) 52%,
+    rgba(43, 22, 13, 0.72) 100%
+  );
+  pointer-events: none;
+}
+
+.hero-video__ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: 50% 40%;
+  filter: blur(22px) saturate(0.7);
+  transform: scale(1.08);
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.hero-video__grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: center;
+}
+
+.hero-video__copy {
+  max-width: 640px;
+}
+
+.hero-video__copy .hero-editorial__actions a {
+  pointer-events: auto;
+}
+
+.hero-video__media-col {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.hero-video__panel-bg {
+  display: none;
+}
+
+.hero-video__frame {
+  position: relative;
+  height: min(calc(100vh - var(--header-height) - 56px), 680px);
+  height: min(calc(100svh - var(--header-height) - 56px), 680px);
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--accent-gold);
+  background-color: #24120a;
+  box-shadow: 0 24px 54px rgba(15, 7, 3, 0.48);
+}
+
+.hero-video__el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 38%;
+  display: block;
+}
+
+.hero-video__scrim {
+  display: none;
+}
+
+.hero-video__toggle {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-gold);
+  background-color: rgba(39, 20, 12, 0.86);
+  color: #fff7e8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hero-video__toggle:hover {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (min-width: 1025px) {
+  .hero-video {
+    padding: 0;
+    align-items: stretch;
+    height: calc(100vh - var(--header-height));
+    height: calc(100svh - var(--header-height));
+    min-height: 540px;
+  }
+
+  .hero-video__ambient {
+    opacity: 0.16;
+  }
+
+  .hero-video__grid {
+    grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+    gap: clamp(20px, 2.2vw, 32px);
+    align-items: stretch;
+  }
+
+  .hero-video__copy {
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    padding: clamp(24px, 3.2vw, 48px) 0;
+  }
+
+  .hero-video .hero-editorial__title {
+    font-size: clamp(2.45rem, 3.6vw, 3.9rem);
+    line-height: 1.09;
+    margin-bottom: 18px;
+  }
+
+  .hero-video .hero-editorial__desc {
+    font-size: clamp(1.02rem, 1.25vw, 1.18rem);
+    max-width: 44ch;
+  }
+
+  .hero-video .hero-editorial__actions {
+    margin-top: 26px;
+  }
+
+  .hero-video__media-col {
+    position: relative;
+    height: 100%;
+    min-height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-dark-bronze);
+  }
+
+  .hero-video__panel-bg {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-size: cover;
+    background-position: 50% 40%;
+    filter: blur(18px) saturate(0.85) brightness(0.76);
+    transform: scale(1.08);
+    pointer-events: none;
+  }
+
+  .hero-video__media-col::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(
+      90deg,
+      rgba(61, 33, 21, 0.56) 0%,
+      rgba(86, 50, 30, 0.28) 28%,
+      rgba(61, 33, 21, 0.24) 72%,
+      rgba(61, 33, 21, 0.52) 100%
+    );
+    pointer-events: none;
+  }
+
+  .hero-video__frame {
+    position: relative;
+    z-index: 2;
+    width: min(100%, calc((100vh - var(--header-height)) * 9 / 16));
+    width: min(100%, calc((100svh - var(--header-height)) * 9 / 16));
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: 9 / 16;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+  }
+
+  .hero-video__toggle {
+    right: 16px;
+    bottom: 16px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .hero-video .hero-editorial__title-line {
+    display: block;
+  }
+}
+
+@media (max-width: 899px) {
+  .hero-video {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .hero-video::before,
+  .hero-video__ambient {
+    display: none;
+  }
+
+  .hero-video__grid {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: calc(100vh - var(--header-height));
+    min-height: calc(100svh - var(--header-height));
+    padding: 76px var(--gutter) 32px;
+    position: static;
+  }
+
+  .hero-video__media-col {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  .hero-video__frame {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    aspect-ratio: auto;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .hero-video__el {
+    object-position: 50% 38%;
+  }
+
+  .hero-video__scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(39, 20, 12, 0.14) 0%,
+      rgba(39, 20, 12, 0.28) 40%,
+      rgba(39, 20, 12, 0.88) 78%,
+      rgba(39, 20, 12, 0.95) 100%
+    );
+  }
+
+  .hero-video__copy {
+    position: relative;
+    z-index: 3;
+    max-width: 560px;
+  }
+
+  .hero-video__toggle {
+    top: 14px;
+    right: 14px;
+    bottom: auto;
+  }
+}
+
+/* =========================================
+   VISIT HOTEL RAMODHYA GRID (MAP + FAQS + ENQUIRY)
+   ========================================= */
+.location-visit-col,
+.location-faq-col,
+.location-enquiry-col {
+  min-width: 0;
+}
+
+.location-faq-block {
+  background-color: var(--bg-white);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: clamp(22px, 3vw, 34px);
+}
+
+.location-faq-block__header {
+  margin-bottom: 16px;
+}
+
+.location-faq-block__title {
+  font-size: clamp(1.5rem, 2.3vw, 1.85rem);
+  font-weight: 400;
+  margin-bottom: 8px;
+}
+
+.location-faq-block__subtitle {
+  color: var(--ink-body);
+  font-size: 0.96rem;
+}
+
+.location-faq-col .faq-accordion {
+  max-width: none;
+  width: 100%;
+  border-top-color: var(--border);
+}
+
+.location-faq-col .faq-item {
+  padding: 0 4px;
+  border-bottom-color: var(--border);
+}
+
+.location-faq-col .faq-item__trigger {
+  padding: 16px 0;
+  font-size: clamp(1.08rem, 1.4vw, 1.22rem);
+}
+
+.location-faq-col .faq-item__panel {
+  padding: 0 0 16px;
+}
+
+.location-faq-block__footer {
+  margin-top: 20px;
+}
+
+@media (min-width: 1025px) {
+  .location-grid--with-faqs {
+    grid-template-rows: auto 1fr;
+  }
+
+  .location-grid--with-faqs .location-visit-col {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .location-grid--with-faqs .location-faq-col {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .location-grid--with-faqs .location-enquiry-col {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (max-width: 1024px) {
+  .location-grid--with-faqs {
+    grid-template-rows: auto;
+  }
+
+  .location-grid--with-faqs .location-visit-col,
+  .location-grid--with-faqs .location-enquiry-col,
+  .location-grid--with-faqs .location-faq-col {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+@media (min-width: 1025px) and (min-height: 680px) {
+  .location-card--sticky {
+    position: sticky;
+    top: 96px;
+  }
+}
+
+@media (max-width: 1024px), (max-height: 679px) {
+  .location-card--sticky {
+    position: static;
+  }
+}
+
+/* =========================================
+   GST & STAY PRICING BREAKDOWN
+   ========================================= */
+.room-row__rate-sub,
+.room-showcase__rate-sub {
+  font-size: 0.78rem;
+  color: var(--ink-on-dark-muted);
+  margin-top: 2px;
+}
+
+.pricing-breakdown {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  background-color: var(--bg-white);
+  font-size: 0.88rem;
+}
+
+.pricing-breakdown--soft {
+  background-color: var(--bg-warm);
+}
+
+.pricing-breakdown--compact {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+
+.pricing-breakdown__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  color: var(--ink-dark);
+}
+
+.pricing-breakdown__head span:last-child {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.pricing-breakdown__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.pricing-breakdown__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--ink-body);
+}
+
+.pricing-breakdown__row dt small {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.pricing-breakdown__row dd {
+  margin: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pricing-breakdown__row--subtotal {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-strong);
+  color: var(--ink-dark);
+  font-weight: 600;
+}
+
+.pricing-breakdown__row--total {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-dark);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.pricing-breakdown__row--total dd {
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 1.04rem;
 }
 
 @media (max-width: 640px) {

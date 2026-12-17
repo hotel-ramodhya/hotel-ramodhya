@@ -10,6 +10,7 @@ import type {
   EnquiryStatus,
   MediaRef,
   PaginationMeta,
+  PricingBreakdown,
   RoomTariff,
   RoomType,
   StaffUser,
@@ -217,6 +218,29 @@ export const adminApi = {
     return apiRequest<{ booking: Booking }>(`/api/admin/bookings/${id}`);
   },
 
+  getBookingQuote(params: {
+    roomTypeId: string;
+    tariffId?: string;
+    enquiryId?: string;
+    checkIn: string;
+    checkOut: string;
+    quantity: number;
+  }) {
+    const qs = new URLSearchParams({
+      roomTypeId: params.roomTypeId,
+      checkIn: params.checkIn,
+      checkOut: params.checkOut,
+      quantity: String(params.quantity),
+    });
+    if (params.tariffId) qs.set("tariffId", params.tariffId);
+    if (params.enquiryId) qs.set("enquiryId", params.enquiryId);
+    return apiRequest<{
+      pricing: PricingBreakdown;
+      tariffApplicable: boolean;
+      tariffError?: string;
+    }>(`/api/admin/bookings/quote?${qs.toString()}`);
+  },
+
   createBooking(payload: {
     guestName: string;
     phone: string;
@@ -228,7 +252,7 @@ export const adminApi = {
     quantity: number;
     adults?: number;
     children?: number;
-    source: Exclude<BookingSource, "enquiry">;
+    source?: BookingSource;
     internalNotes?: string;
   }) {
     return apiRequest<{ booking: Booking }>("/api/admin/bookings", {
@@ -245,6 +269,7 @@ export const adminApi = {
       checkIn: string;
       checkOut: string;
       quantity: number;
+      source?: string;
       internalNotes: string;
     }
   ) {
@@ -383,6 +408,7 @@ export const adminApi = {
       label: string;
       inclusions: string[];
       nightlyRate: number;
+      pricingMode?: "package" | "addon";
       validFrom?: string | null;
       validTo?: string | null;
       isActive: boolean;
@@ -407,6 +433,7 @@ export const adminApi = {
       label: string;
       inclusions: string[];
       nightlyRate: number;
+      pricingMode?: "package" | "addon";
       validFrom?: string | null;
       validTo?: string | null;
       isActive: boolean;

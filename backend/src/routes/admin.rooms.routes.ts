@@ -88,6 +88,7 @@ const tariffInputSchema = z.object({
   label: z.string().trim().min(1, "Plan label is required.").max(120),
   inclusions: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
   nightlyRate: z.coerce.number().min(0).max(1000000),
+  pricingMode: z.enum(["package", "addon"]).optional().default("package"),
   validFrom: z
     .string()
     .trim()
@@ -105,14 +106,14 @@ const tariffInputSchema = z.object({
 
 function validateTariffDates(validFrom: string | null, validTo: string | null) {
   if (validFrom && !isValidIsoDate(validFrom)) {
-    throw new BadRequestError("Valid-from date must use YYYY-MM-DD format.");
+    throw new BadRequestError("Valid-from date must be a valid calendar date (YYYY-MM-DD).");
   }
   if (validTo && !isValidIsoDate(validTo)) {
-    throw new BadRequestError("Valid-to date must use YYYY-MM-DD format.");
+    throw new BadRequestError("Valid-to date must be a valid calendar date (YYYY-MM-DD).");
   }
   if (validFrom && validTo && validTo < validFrom) {
     throw new BadRequestError(
-      "Tariff valid-to date cannot be earlier than valid-from date."
+      "Tariff end date cannot be earlier than start date."
     );
   }
 }
@@ -367,10 +368,11 @@ router.post(
             label: parsed.label,
             inclusions: parsed.inclusions,
             nightlyRate: Math.round(parsed.nightlyRate),
+            pricingMode: parsed.pricingMode,
             validFrom: parsed.validFrom,
             validTo: parsed.validTo,
             isActive: parsed.isActive,
-            isDefault: parsed.isDefault || existingCount === 0,
+            isDefault: parsed.isDefault,
             sortOrder: parsed.sortOrder ?? existingCount + 1,
           },
         ],
@@ -381,7 +383,9 @@ router.post(
       return tariff;
     });
 
-    res.status(201).json({ tariff: serializeRoomTariff(created) });
+    res
+      .status(201)
+      .json({ tariff: serializeRoomTariff(created, room.displayedRate) });
   })
 );
 
@@ -422,6 +426,7 @@ router.patch(
       tariff.label = parsed.label;
       tariff.inclusions = parsed.inclusions;
       tariff.nightlyRate = Math.round(parsed.nightlyRate);
+      tariff.pricingMode = parsed.pricingMode;
       tariff.validFrom = parsed.validFrom;
       tariff.validTo = parsed.validTo;
       tariff.isActive = parsed.isActive;
@@ -435,7 +440,10 @@ router.patch(
       return tariff;
     });
 
-    res.json({ tariff: serializeRoomTariff(updated) });
+    const room = await RoomType.findById(roomId).select("displayedRate").lean();
+    res.json({
+      tariff: serializeRoomTariff(updated, room?.displayedRate ?? 0),
+    });
   })
 );
 
@@ -466,7 +474,10 @@ router.post(
       return tariff;
     });
 
-    res.json({ tariff: serializeRoomTariff(updated) });
+    const room = await RoomType.findById(roomId).select("displayedRate").lean();
+    res.json({
+      tariff: serializeRoomTariff(updated, room?.displayedRate ?? 0),
+    });
   })
 );
 

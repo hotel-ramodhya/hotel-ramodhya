@@ -5,11 +5,11 @@ import { notFound } from "next/navigation";
 import BreadcrumbBanner from "@/components/BreadcrumbBanner";
 import HeroSlider from "@/components/HeroSlider";
 import BookingEnquiryForm from "@/components/BookingEnquiryForm";
-import RoomTariffsList from "@/components/RoomTariffsList";
 import JsonLd from "@/components/JsonLd";
 import { ROOMS } from "@/data/rooms";
 import { SITE_URL } from "@/data/site";
 import { fetchPublicBootstrap, fetchPublicRoomBySlug } from "@/lib/public-api";
+import { calculateNights } from "@/lib/availability";
 import {
   absoluteUrl,
   breadcrumbNode,
@@ -32,10 +32,29 @@ export const metadata: Metadata = buildMetadata({
   ogImage: staticRoom.galleryImages[0]?.src,
 });
 
-export default async function PremiumDeluxeRoomPage() {
+export default async function PremiumDeluxeRoomPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ checkIn?: string; checkOut?: string }>;
+}) {
+  const queryParams = await searchParams;
+  const queryCheckIn =
+    typeof queryParams?.checkIn === "string" ? queryParams.checkIn : undefined;
+  const queryCheckOut =
+    typeof queryParams?.checkOut === "string" ? queryParams.checkOut : undefined;
+  const hasQueryDates = Boolean(
+    queryCheckIn &&
+    queryCheckOut &&
+    calculateNights(queryCheckIn, queryCheckOut) > 0
+  );
+
   const [{ rooms, settings }, liveRoom] = await Promise.all([
     fetchPublicBootstrap(),
-    fetchPublicRoomBySlug(staticRoom.slug),
+    fetchPublicRoomBySlug(
+      staticRoom.slug,
+      hasQueryDates ? queryCheckIn : undefined,
+      hasQueryDates ? queryCheckOut : undefined
+    ),
   ]);
 
   const room =
@@ -89,7 +108,7 @@ export default async function PremiumDeluxeRoomPage() {
       <JsonLd data={jsonLd} />
 
       <BreadcrumbBanner
-        title={room.seo.h1 || room.name}
+        title={room.name}
         subtitle={room.seo.h2 || "Comfortable stay on Ram Path, Ayodhya"}
       />
 
@@ -99,11 +118,6 @@ export default async function PremiumDeluxeRoomPage() {
             <HeroSlider slides={room.galleryImages} showOverlay={false} />
 
             <div className="room-detail-summary">
-              {typeof room.displayedRate === "number" && room.displayedRate > 0 ? (
-                <span>
-                  <strong>Rate:</strong> ₹{room.displayedRate.toLocaleString("en-IN")} / night (indicative)
-                </span>
-              ) : null}
               {typeof room.maxAdults === "number" ? (
                 <span>
                   <strong>Occupancy:</strong> Up to {room.maxAdults} adults
@@ -126,8 +140,6 @@ export default async function PremiumDeluxeRoomPage() {
               <div data-aos="fade-up">
                 <h2>{room.name}</h2>
                 <p>{room.description}</p>
-
-                <RoomTariffsList tariffs={room.tariffs} />
 
                 <h2>Room features</h2>
                 <ul className="features-checklist">
@@ -171,7 +183,9 @@ export default async function PremiumDeluxeRoomPage() {
                 }
               >
                 <BookingEnquiryForm
+                  key={room.slug}
                   defaultRoomSlug={room.slug}
+                  lockedRoom={room}
                   rooms={rooms}
                   heading={`Enquire for ${room.name}`}
                   description=""

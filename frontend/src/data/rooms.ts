@@ -6,18 +6,47 @@ export interface HeroSlide {
   subtitle?: string;
 }
 
+export type PricingMode = "room_only" | "package" | "addon";
+
+export interface PricingBreakdown {
+  currency: "INR";
+  pricingMode: PricingMode;
+  nights: number;
+  rooms: number;
+  perNightRoomCharge: number;
+  perNightTariffCharge: number;
+  perNightSubtotal: number;
+  perNightGstAmount: number;
+  perNightTotal: number;
+  roomCharge: number;
+  tariffCharge: number;
+  hasAdditionalTariff: boolean;
+  subtotal: number;
+  gstRate: number;
+  gstPercent: number;
+  gstAmount: number;
+  total: number;
+  taxInclusiveLabel: string;
+  isPackageRate: boolean;
+  planCode?: string;
+  planLabel?: string;
+}
+
 export interface RoomTariffItem {
   id: string;
   mealPlanCode: string;
   label: string;
   inclusions: string[];
   nightlyRate: number;
+  pricingMode?: "package" | "addon";
   validFrom?: string | null;
   validTo?: string | null;
   isDefault?: boolean;
+  pricing?: PricingBreakdown;
 }
 
 export interface RoomItem {
+  id?: string;
   slug: string;
   name: string;
   hotelName: string;
@@ -25,6 +54,7 @@ export interface RoomItem {
   maxChildren?: number;
   bedDetails?: string;
   displayedRate?: number;
+  displayedPricing?: PricingBreakdown;
   cardImage: string;
   cardImageAlt: string;
   breadcrumbImage: string;

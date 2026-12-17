@@ -1,4 +1,9 @@
-import { ROOMS, type RoomItem, type RoomTariffItem } from "@/data/rooms";
+import {
+  ROOMS,
+  type PricingBreakdown,
+  type RoomItem,
+  type RoomTariffItem,
+} from "@/data/rooms";
 import { getPublicApiBaseUrl } from "./public-api";
 
 export interface AvailabilityQuery {
@@ -41,6 +46,7 @@ export interface BookingEnquiryPayload {
   guestName: string;
   phone: string;
   email?: string;
+  roomId?: string;
   roomSlug: string;
   roomName: string;
   tariffId?: string;
@@ -211,8 +217,9 @@ export function filterTariffsForStayDates(
   checkIn?: string,
   checkOut?: string
 ): RoomTariffItem[] {
+  const todayIso = getDefaultAvailabilityDates().today;
   if (!checkIn || !checkOut || calculateNights(checkIn, checkOut) <= 0) {
-    return tariffs;
+    return tariffs.filter((t) => !t.validTo || t.validTo >= todayIso);
   }
   const lastNight = addDays(checkOut, -1);
   return tariffs.filter((t) => {
@@ -220,6 +227,95 @@ export function filterTariffsForStayDates(
     if (t.validTo && lastNight > t.validTo) return false;
     return true;
   });
+}
+
+export function formatCurrencyINR(amount: number): string {
+  const rounded = Math.round((amount + Number.EPSILON) * 100) / 100;
+  const hasFraction = Math.abs(rounded - Math.round(rounded)) >= 0.005;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0,
+  }).format(rounded);
+}
+
+/**
+ * Fallback helper used only when static fallback catalog data has no backend pricing attached.
+ */
+export function resolvePricingBreakdown(
+  room: Pick<RoomItem, "displayedRate" | "displayedPricing"> | undefined,
+  tariff?: Pick<
+    RoomTariffItem,
+    "nightlyRate" | "pricingMode" | "mealPlanCode" | "label" | "pricing"
+  >,
+  nights = 1,
+  rooms = 1
+): PricingBreakdown {
+  const safeNights = Math.max(1, nights);
+  const safeRooms = Math.max(1, rooms);
+
+  if (
+    tariff?.pricing &&
+    tariff.pricing.nights === safeNights &&
+    tariff.pricing.rooms === safeRooms
+  ) {
+    return tariff.pricing;
+  }
+  if (
+    !tariff &&
+    room?.displayedPricing &&
+    room.displayedPricing.nights === safeNights &&
+    room.displayedPricing.rooms === safeRooms
+  ) {
+    return room.displayedPricing;
+  }
+
+  const baseRate = room?.displayedRate ?? 0;
+  const mode = tariff
+    ? tariff.pricingMode === "addon"
+      ? "addon"
+      : "package"
+    : "room_only";
+  const pnRoomPaise = Math.round(
+    (mode === "package" && tariff ? tariff.nightlyRate : baseRate) * 100
+  );
+  const pnTariffPaise =
+    mode === "addon" && tariff ? Math.round(tariff.nightlyRate * 100) : 0;
+  const pnSubtotalPaise = pnRoomPaise + pnTariffPaise;
+  const gstRate = 0.05;
+  const pnGstPaise = Math.round(pnSubtotalPaise * gstRate);
+  const pnTotalPaise = pnSubtotalPaise + pnGstPaise;
+
+  const roomChargePaise = pnRoomPaise * safeNights * safeRooms;
+  const tariffChargePaise = pnTariffPaise * safeNights * safeRooms;
+  const subtotalPaise = roomChargePaise + tariffChargePaise;
+  const gstPaise = Math.round(subtotalPaise * gstRate);
+  const totalPaise = subtotalPaise + gstPaise;
+
+  return {
+    currency: "INR",
+    pricingMode: mode,
+    nights: safeNights,
+    rooms: safeRooms,
+    perNightRoomCharge: pnRoomPaise / 100,
+    perNightTariffCharge: pnTariffPaise / 100,
+    perNightSubtotal: pnSubtotalPaise / 100,
+    perNightGstAmount: pnGstPaise / 100,
+    perNightTotal: pnTotalPaise / 100,
+    roomCharge: roomChargePaise / 100,
+    tariffCharge: tariffChargePaise / 100,
+    hasAdditionalTariff: tariffChargePaise > 0,
+    subtotal: subtotalPaise / 100,
+    gstRate,
+    gstPercent: 5,
+    gstAmount: gstPaise / 100,
+    total: totalPaise / 100,
+    taxInclusiveLabel: "Incl. 5% GST",
+    isPackageRate: mode === "package",
+    planCode: tariff?.mealPlanCode || "EP",
+    planLabel: tariff?.label || "Room Only (EP)",
+  };
 }
 
 export async function lookupAvailability(
@@ -363,6 +459,7 @@ export async function submitBookingEnquiry(
   code?: string;
   availableTariffs?: RoomTariffItem[];
   reference?: string;
+  pricing?: PricingBreakdown;
   message: string;
 }> {
   const explicitUrl = process.env.NEXT_PUBLIC_ENQUIRY_API_URL?.trim();
@@ -381,6 +478,7 @@ export async function submitBookingEnquiry(
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       reference?: string;
+      pricing?: PricingBreakdown;
       message?: string;
       error?: string;
       code?: string;
@@ -406,6 +504,7 @@ export async function submitBookingEnquiry(
       mode: "backend",
       ok: true,
       reference: data.reference,
+      pricing: data.pricing,
       message:
         data.message ||
         "Your booking enquiry has been received by our front desk team, who will confirm availability separately.",
