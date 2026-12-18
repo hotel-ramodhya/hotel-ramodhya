@@ -2,14 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAdminStore } from "@/components/AdminStoreProvider";
+import GoogleReviewsTab from "@/components/GoogleReviewsTab";
 import { MultiImageUploadField } from "@/components/ImageUploadField";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
 import { adminApi } from "@/lib/api-client";
 import type { MediaRef, WebsiteSettings } from "@/lib/types";
 
+type SettingsTabKey = "general" | "google-reviews";
+
 export default function SettingsPage() {
   const { refreshVersion } = useAdminStore();
 
+  const [activeTab, setActiveTab] = useState<SettingsTabKey>("general");
   const [savedSnapshot, setSavedSnapshot] = useState<WebsiteSettings | null>(
     null
   );
@@ -38,8 +42,30 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("tab") === "google-reviews") {
+        setActiveTab("google-reviews");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     void loadSettings();
   }, [loadSettings, refreshVersion]);
+
+  const handleSelectTab = (tab: SettingsTabKey) => {
+    setActiveTab(tab);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (tab === "google-reviews") {
+        url.searchParams.set("tab", "google-reviews");
+      } else {
+        url.searchParams.delete("tab");
+      }
+      window.history.replaceState(null, "", url.toString());
+    }
+  };
 
   const cleanupPendingUploads = useCallback(async (keepPublicIds?: Set<string>) => {
     const ids = Array.from(pendingPublicIdsRef.current).filter(
@@ -193,36 +219,65 @@ export default function SettingsPage() {
   };
 
   return (
-    <form
-      onSubmit={handleSave}
-      noValidate
-      style={{ display: "flex", flexDirection: "column", gap: 20 }}
-    >
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="page-head">
         <div>
           <h1 className="page-head__title">Website Settings</h1>
         </div>
-        <div className="page-head__actions">
-          {loading ? (
-            <RefreshingIndicator label="Refreshing website settings" />
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={submitting}
-            onClick={() => void handleRevert()}
-          >
-            Revert Unsaved
-          </button>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
-          >
-            {submitting ? "Saving..." : "Save Settings"}
-          </button>
-        </div>
+        {activeTab === "general" ? (
+          <div className="page-head__actions">
+            {loading ? (
+              <RefreshingIndicator label="Refreshing website settings" />
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={submitting}
+              onClick={() => void handleRevert()}
+            >
+              Revert Unsaved
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={submitting}
+              onClick={(e) => void handleSave(e as unknown as FormEvent)}
+            >
+              {submitting ? "Saving..." : "Save Settings"}
+            </button>
+          </div>
+        ) : null}
       </div>
+
+      <div className="settings-tabs" role="tablist" aria-label="Website settings sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "general"}
+          className={`settings-tab${activeTab === "general" ? " is-active" : ""}`}
+          onClick={() => handleSelectTab("general")}
+        >
+          General &amp; Media
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "google-reviews"}
+          className={`settings-tab${activeTab === "google-reviews" ? " is-active" : ""}`}
+          onClick={() => handleSelectTab("google-reviews")}
+        >
+          Google Reviews
+        </button>
+      </div>
+
+      {activeTab === "google-reviews" ? (
+        <GoogleReviewsTab />
+      ) : (
+        <form
+          onSubmit={handleSave}
+          noValidate
+          style={{ display: "flex", flexDirection: "column", gap: 20 }}
+        >
 
       {error ? (
         <div className="alert alert--error" role="alert">
@@ -508,5 +563,7 @@ export default function SettingsPage() {
         </button>
       </div>
     </form>
+      )}
+    </div>
   );
 }

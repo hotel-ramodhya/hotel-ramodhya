@@ -7,6 +7,8 @@ import HomeHighlightsSection from "@/components/HomeHighlightsSection";
 import GallerySlider from "@/components/GallerySlider";
 import LocationContactSection from "@/components/LocationContactSection";
 import HowToReachSection from "@/components/HowToReachSection";
+import HomeGoogleReviewsSection from "@/components/HomeGoogleReviewsSection";
+import HomeFaqSection from "@/components/HomeFaqSection";
 import JsonLd from "@/components/JsonLd";
 import { FAQS } from "@/data/faqs";
 import { SITE_URL } from "@/data/site";
@@ -35,10 +37,11 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default async function HomePage() {
-  const [{ rooms, attractions, settings }, amenitiesResult] = await Promise.all([
-    fetchPublicBootstrap(),
-    fetchPublicAmenities(),
-  ]);
+  const [{ rooms, attractions, settings, googleReviews }, amenitiesResult] =
+    await Promise.all([
+      fetchPublicBootstrap(),
+      fetchPublicAmenities(),
+    ]);
   const homeAttractionsFiltered = attractions.filter((a) => a.showOnHome);
   const homeAttractions =
     homeAttractionsFiltered.length > 0
@@ -121,16 +124,19 @@ export default async function HomePage() {
           showViewAllLink
         />
 
-        {/* 7. White Contact, Map, Room Enquiry & FAQs */}
-        <LocationContactSection
-          settings={settings}
-          rooms={rooms}
-          faqs={homeFaqs}
-          variant="white"
-          showEnquiryForm
+        {/* 7. White Contact & Room Enquiry CTA */}
+        <LocationContactSection settings={settings} variant="white" />
+
+        <HowToReachSection
+          address={settings.address}
+          hotelName={settings.name}
         />
 
-        <HowToReachSection directionsUrl={settings.directionsUrl} />
+        {/* 8. Guest Google Reviews */}
+        <HomeGoogleReviewsSection googleReviews={googleReviews} />
+
+        {/* 9. Warm Ivory Frequently Asked Questions */}
+        <HomeFaqSection faqs={homeFaqs} photo={settings.homeGallery[0]} />
       </main>
     </>
   );

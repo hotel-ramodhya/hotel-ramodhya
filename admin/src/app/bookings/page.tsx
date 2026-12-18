@@ -10,6 +10,7 @@ import {
 } from "@/components/BookingModal";
 import { SearchIcon } from "@/components/Icons";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
+import RowActionsMenu from "@/components/RowActionsMenu";
 import { BookingStatusBadge } from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
 import {
@@ -74,6 +75,31 @@ function BookingsContent() {
   const [activeBooking, setActiveBooking] = useState<Booking | null>(null);
   const [activeMode, setActiveMode] = useState<"view" | "edit">("view");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [downloadingPdfBooking, setDownloadingPdfBooking] =
+    useState<Booking | null>(null);
+  const [pdfError, setPdfError] = useState<{
+    booking: Booking;
+    message: string;
+  } | null>(null);
+
+  const handleDownloadVoucher = async (booking: Booking) => {
+    if (downloadingPdfBooking) return;
+    setPdfError(null);
+    setDownloadingPdfBooking(booking);
+    try {
+      await adminApi.downloadBookingVoucherPdf(booking.id, booking.reference);
+    } catch (err) {
+      setPdfError({
+        booking,
+        message:
+          err instanceof Error
+            ? err.message
+            : "Unable to generate booking voucher PDF.",
+      });
+    } finally {
+      setDownloadingPdfBooking(null);
+    }
+  };
 
   const loadBookings = useCallback(async () => {
     setError(null);
@@ -160,6 +186,36 @@ function BookingsContent() {
       {feedback ? (
         <div className="alert alert--success" role="status">
           {feedback}
+        </div>
+      ) : null}
+
+      {downloadingPdfBooking ? (
+        <div className="alert alert--info" role="status">
+          Generating PDF… ({downloadingPdfBooking.reference})
+        </div>
+      ) : null}
+
+      {pdfError ? (
+        <div
+          className="alert alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{pdfError.message}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={Boolean(downloadingPdfBooking)}
+            onClick={() => void handleDownloadVoucher(pdfError.booking)}
+          >
+            Retry
+          </button>
         </div>
       ) : null}
 
@@ -351,7 +407,8 @@ function BookingsContent() {
                             {booking.guestName}
                           </div>
                           <div className="cell-secondary">
-                            {booking.reference} · {booking.phone}
+                            {booking.reference}
+                            {booking.phone ? ` · ${booking.phone}` : ""}
                           </div>
                         </td>
                         <td>
@@ -419,6 +476,21 @@ function BookingsContent() {
                                 </button>
                               ) : null
                             }
+                            <RowActionsMenu
+                              label={`More actions for booking ${booking.reference}`}
+                              disabled={downloadingPdfBooking?.id === booking.id}
+                              items={[
+                                {
+                                  label:
+                                    downloadingPdfBooking?.id === booking.id
+                                      ? "Generating PDF…"
+                                      : "Download Voucher",
+                                  disabled: Boolean(downloadingPdfBooking),
+                                  onSelect: () =>
+                                    void handleDownloadVoucher(booking),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -440,7 +512,8 @@ function BookingsContent() {
                       <div>
                         <div className="cell-primary">{booking.guestName}</div>
                         <div className="cell-secondary">
-                          {booking.reference} · {booking.phone}
+                          {booking.reference}
+                          {booking.phone ? ` · ${booking.phone}` : ""}
                         </div>
                       </div>
                       <BookingStatusBadge stayStatus={booking.stayStatus} />
@@ -500,6 +573,20 @@ function BookingsContent() {
                           </button>
                         ) : null
                       }
+                      <RowActionsMenu
+                        label={`More actions for booking ${booking.reference}`}
+                        disabled={downloadingPdfBooking?.id === booking.id}
+                        items={[
+                          {
+                            label:
+                              downloadingPdfBooking?.id === booking.id
+                                ? "Generating PDF…"
+                                : "Download Voucher",
+                            disabled: Boolean(downloadingPdfBooking),
+                            onSelect: () => void handleDownloadVoucher(booking),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 );

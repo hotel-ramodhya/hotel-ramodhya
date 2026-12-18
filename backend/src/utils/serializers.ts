@@ -2,14 +2,15 @@ import type { IAmenity } from "../models/Amenity.js";
 import type { IAmenityCategory } from "../models/AmenityCategory.js";
 import type { IAttraction } from "../models/Attraction.js";
 import type { IBooking } from "../models/Booking.js";
-import type {
-  IEnquiry,
-  IPricingSnapshot,
-  ITariffSnapshot,
-} from "../models/Enquiry.js";
+import type { IEnquiry, IPricingSnapshot, ITariffSnapshot } from "../models/Enquiry.js";
+import type { IGoogleReview } from "../models/GoogleReview.js";
 import type { IRoomTariff } from "../models/RoomTariff.js";
 import type { IRoomType } from "../models/RoomType.js";
-import type { ISiteSettings } from "../models/SiteSettings.js";
+import {
+  DEFAULT_GOOGLE_MAPS_LISTING_URL,
+  type IGoogleReviewsSettings,
+  type ISiteSettings,
+} from "../models/SiteSettings.js";
 import type { RoomAvailabilitySource } from "../services/availability.service.js";
 import {
   calculateStayPricing,
@@ -313,6 +314,58 @@ export function serializeAttraction(attraction: IAttraction) {
   };
 }
 
+export function serializeGoogleReviewsSettings(
+  googleReviews?: Partial<IGoogleReviewsSettings> | null
+) {
+  const rawRating = Number(googleReviews?.overallRating ?? 4.6);
+  const clampedRating = Number.isFinite(rawRating)
+    ? Math.min(5, Math.max(1, Math.round(rawRating * 10) / 10))
+    : 4.6;
+  const rawCount = googleReviews?.totalReviewCount;
+  const totalReviewCount =
+    typeof rawCount === "number" && Number.isInteger(rawCount) && rawCount >= 0
+      ? rawCount
+      : null;
+
+  return {
+    showOnHome: Boolean(googleReviews?.showOnHome),
+    overallRating: clampedRating,
+    totalReviewCount,
+    mapsListingUrl:
+      googleReviews?.mapsListingUrl?.trim() || DEFAULT_GOOGLE_MAPS_LISTING_URL,
+    writeReviewUrl: googleReviews?.writeReviewUrl?.trim() || "",
+  };
+}
+
+export function serializeAdminGoogleReview(review: IGoogleReview) {
+  return {
+    id: review._id.toString(),
+    reviewerName: review.reviewerName,
+    rating: review.rating,
+    reviewText: review.reviewText,
+    reviewDate: review.reviewDate || "",
+    isPublished: Boolean(review.isPublished),
+    sortOrder: review.sortOrder,
+    createdAt: review.createdAt.toISOString(),
+    updatedAt: review.updatedAt.toISOString(),
+  };
+}
+
+export function serializePublicGoogleReview(
+  review: Pick<
+    IGoogleReview,
+    "_id" | "reviewerName" | "rating" | "reviewText" | "reviewDate"
+  >
+) {
+  return {
+    id: review._id.toString(),
+    reviewerName: review.reviewerName,
+    rating: review.rating,
+    reviewText: review.reviewText,
+    reviewDate: review.reviewDate || "",
+  };
+}
+
 export function serializeAdminSettings(settings: ISiteSettings) {
   return {
     hotelName: settings.hotelName,
@@ -335,5 +388,6 @@ export function serializeAdminSettings(settings: ISiteSettings) {
       (a, b) => a.sortOrder - b.sortOrder
     ),
     gallery: [...settings.gallery].sort((a, b) => a.sortOrder - b.sortOrder),
+    googleReviews: serializeGoogleReviewsSettings(settings.googleReviews),
   };
 }

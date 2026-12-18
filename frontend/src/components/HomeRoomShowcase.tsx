@@ -94,28 +94,23 @@ function RoomShowcaseRow({
       </div>
 
       <div className="room-showcase__panel">
-        <div className="room-showcase__top">
-          <div>
+        <div className="">
+          <div className="text-left">
             <h3 className="room-showcase__name">{room.name}</h3>
-            <p className="room-showcase__loc">{room.hotelName} · Ram Path, Ayodhya</p>
           </div>
-          {displayNightlyRate > 0 ? (
-            <div className="room-showcase__rate">
-              <div className="room-showcase__rate-val">
-                {formatCurrencyINR(displayNightlyRate)}
+          <div>
+            {displayNightlyRate > 0 ? (
+              <div className="room-showcase__rate mt-3 text-left">
+                <div className="room-showcase__rate-val">
+                  {formatCurrencyINR(displayNightlyRate)}
+                </div>
+                <p className="room-showcase__rate-sub">
+                  Base {formatCurrencyINR(pricing.perNightSubtotal)} +{" "}
+                  {formatCurrencyINR(pricing.perNightGstAmount)} GST
+                </p>
               </div>
-              <p className="room-showcase__rate-label">
-                per night · {pricing.taxInclusiveLabel}
-                {tariffs.length > 1
-                  ? ` (${defaultTariff?.mealPlanCode || "EP"} · ${tariffs.length} plans)`
-                  : ""}
-              </p>
-              <p className="room-showcase__rate-sub">
-                Base {formatCurrencyINR(pricing.perNightSubtotal)} +{" "}
-                {formatCurrencyINR(pricing.perNightGstAmount)} GST
-              </p>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
 
         <div className="room-showcase__facts">

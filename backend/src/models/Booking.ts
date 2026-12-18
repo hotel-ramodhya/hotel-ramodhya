@@ -35,7 +35,7 @@ const bookingSchema = new Schema<IBooking>(
   {
     reference: { type: String, required: true, unique: true, trim: true },
     guestName: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, trim: true },
+    phone: { type: String, default: "", trim: true },
     email: { type: String, default: "", trim: true },
     roomTypeId: {
       type: Schema.Types.ObjectId,

@@ -1,5 +1,16 @@
 import mongoose, { Schema, type Document } from "mongoose";
 
+export const DEFAULT_GOOGLE_MAPS_LISTING_URL =
+  "https://maps.app.goo.gl/4hv3N1WHDKXTx2iW8";
+
+export interface IGoogleReviewsSettings {
+  showOnHome: boolean;
+  overallRating: number;
+  totalReviewCount: number | null;
+  mapsListingUrl: string;
+  writeReviewUrl: string;
+}
+
 export interface IHeroSlideItem {
   id: string;
   url: string;
@@ -39,6 +50,7 @@ export interface ISiteSettings extends Document {
   cancellationPolicy: string;
   heroSlides: IHeroSlideItem[];
   gallery: IGalleryPhotoItem[];
+  googleReviews?: IGoogleReviewsSettings;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,6 +80,21 @@ const galleryPhotoSchema = new Schema<IGalleryPhotoItem>(
   { _id: false }
 );
 
+const googleReviewsSettingsSchema = new Schema<IGoogleReviewsSettings>(
+  {
+    showOnHome: { type: Boolean, default: false },
+    overallRating: { type: Number, default: 4.6, min: 1, max: 5 },
+    totalReviewCount: { type: Number, default: null, min: 0 },
+    mapsListingUrl: {
+      type: String,
+      default: DEFAULT_GOOGLE_MAPS_LISTING_URL,
+      trim: true,
+    },
+    writeReviewUrl: { type: String, default: "", trim: true },
+  },
+  { _id: false }
+);
+
 const siteSettingsSchema = new Schema<ISiteSettings>(
   {
     key: { type: String, required: true, unique: true, default: "primary" },
@@ -89,6 +116,16 @@ const siteSettingsSchema = new Schema<ISiteSettings>(
     cancellationPolicy: { type: String, default: "" },
     heroSlides: { type: [heroSlideSchema], default: [] },
     gallery: { type: [galleryPhotoSchema], default: [] },
+    googleReviews: {
+      type: googleReviewsSettingsSchema,
+      default: () => ({
+        showOnHome: false,
+        overallRating: 4.6,
+        totalReviewCount: null,
+        mapsListingUrl: DEFAULT_GOOGLE_MAPS_LISTING_URL,
+        writeReviewUrl: "",
+      }),
+    },
   },
   { timestamps: true }
 );

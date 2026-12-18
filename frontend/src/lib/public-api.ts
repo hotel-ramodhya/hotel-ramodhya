@@ -60,6 +60,23 @@ export interface PublicAmenitiesResult {
   error?: string;
 }
 
+export interface PublicGoogleReviewItem {
+  id: string;
+  reviewerName: string;
+  rating: number;
+  reviewText: string;
+  reviewDate: string;
+}
+
+export interface PublicGoogleReviewsData {
+  showOnHome: boolean;
+  overallRating: number;
+  totalReviewCount: number | null;
+  mapsListingUrl: string;
+  writeReviewUrl: string;
+  reviews: PublicGoogleReviewItem[];
+}
+
 export interface PublicBootstrapData {
   rooms: RoomItem[];
   amenityCategories: AmenityCategoryGroup[];
@@ -69,6 +86,7 @@ export interface PublicBootstrapData {
   amenitiesError?: string;
   attractions: AttractionItem[];
   settings: PublicSiteSettings;
+  googleReviews: PublicGoogleReviewsData;
 }
 
 async function fetchJson<T>(path: string, timeoutMs = 8000): Promise<T | null> {
@@ -91,6 +109,53 @@ async function fetchJson<T>(path: string, timeoutMs = 8000): Promise<T | null> {
   }
 }
 
+const DEFAULT_GOOGLE_MAPS_LISTING_URL =
+  "https://maps.app.goo.gl/4hv3N1WHDKXTx2iW8";
+
+function getFallbackGoogleReviews(): PublicGoogleReviewsData {
+  return {
+    showOnHome: false,
+    overallRating: 4.6,
+    totalReviewCount: null,
+    mapsListingUrl: DEFAULT_GOOGLE_MAPS_LISTING_URL,
+    writeReviewUrl: "",
+    reviews: [],
+  };
+}
+
+function mapGoogleReviewsDto(
+  dto?: Partial<PublicGoogleReviewsData> | null
+): PublicGoogleReviewsData {
+  if (!dto) return getFallbackGoogleReviews();
+  const ratingNum = Number(dto.overallRating ?? 4.6);
+  const overallRating = Number.isFinite(ratingNum)
+    ? Math.min(5, Math.max(1, Math.round(ratingNum * 10) / 10))
+    : 4.6;
+  const totalReviewCount =
+    typeof dto.totalReviewCount === "number" &&
+    Number.isInteger(dto.totalReviewCount) &&
+    dto.totalReviewCount >= 0
+      ? dto.totalReviewCount
+      : null;
+
+  return {
+    showOnHome: Boolean(dto.showOnHome),
+    overallRating,
+    totalReviewCount,
+    mapsListingUrl: dto.mapsListingUrl?.trim() || DEFAULT_GOOGLE_MAPS_LISTING_URL,
+    writeReviewUrl: dto.writeReviewUrl?.trim() || "",
+    reviews: Array.isArray(dto.reviews)
+      ? dto.reviews.map((r) => ({
+          id: String(r.id),
+          reviewerName: String(r.reviewerName || ""),
+          rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))),
+          reviewText: String(r.reviewText || ""),
+          reviewDate: String(r.reviewDate || ""),
+        }))
+      : [],
+  };
+}
+
 export const fetchPublicBootstrap = cache(async (): Promise<PublicBootstrapData> => {
   const data = await fetchJson<{
     rooms?: BackendRoomDto[];
@@ -98,6 +163,7 @@ export const fetchPublicBootstrap = cache(async (): Promise<PublicBootstrapData>
     amenities?: BackendAmenityDto[];
     attractions?: BackendAttractionDto[];
     settings?: BackendSettingsDto | null;
+    googleReviews?: Partial<PublicGoogleReviewsData> | null;
   }>("/api/public/bootstrap");
 
   if (!data) {
@@ -110,6 +176,7 @@ export const fetchPublicBootstrap = cache(async (): Promise<PublicBootstrapData>
       amenitiesError: "Unable to load hotel amenities right now. Please try again.",
       attractions: ATTRACTIONS,
       settings: getFallbackSettings(),
+      googleReviews: getFallbackGoogleReviews(),
     };
   }
 
@@ -141,6 +208,7 @@ export const fetchPublicBootstrap = cache(async (): Promise<PublicBootstrapData>
       : "Unable to load hotel amenities right now. Please try again.",
     attractions,
     settings: mapSettingsDto(data.settings ?? null),
+    googleReviews: mapGoogleReviewsDto(data.googleReviews),
   };
 });
 
@@ -378,7 +446,7 @@ function mapRoomDto(dto: BackendRoomDto): RoomItem {
       dto.cardImage ||
       fallback?.breadcrumbImage ||
       "/images/uploads/s_4931/831_premium_deluxe_room_3_.webp",
-    bookingUrl: dto.bookingUrl || SITE_CONFIG.bookingUrl,
+    bookingUrl: dto.bookingUrl || fallback?.bookingUrl || "",
     shortSummary: dto.shortSummary || dto.description || "",
     description: dto.description || dto.shortSummary || "",
     highlights:

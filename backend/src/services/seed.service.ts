@@ -533,7 +533,7 @@ export async function seedDefaultHotelData(): Promise<{
       phoneSecondary: "05278428647",
       email: "ramodhyafzd@gmail.com",
       whatsappUrl: "https://wa.me/+919196292606",
-      directionsUrl: "https://maps.google.com/?q=26.7747737,82.1804063",
+      directionsUrl: "https://maps.app.goo.gl/4hv3N1WHDKXTx2iW8",
       mapsEmbedUrl:
         "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3562.046937592255!2d82.1804063!3d26.774773699999997!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x399a07f48b4ce811%3A0xb41a7f07f1386ea5!2sHotel%20Ramodhya!5e0!3m2!1sen!2sin!4v1782463134753!5m2!1sen!2sin",
       priceRange: "2000 Rs.-2500 Rs.",

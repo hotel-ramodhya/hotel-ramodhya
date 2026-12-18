@@ -13,6 +13,7 @@ import adminAvailabilityRoutes from "./routes/admin.availability.routes.js";
 import adminBookingsRoutes from "./routes/admin.bookings.routes.js";
 import adminDashboardRoutes from "./routes/admin.dashboard.routes.js";
 import adminEnquiriesRoutes from "./routes/admin.enquiries.routes.js";
+import adminGoogleReviewsRoutes from "./routes/admin.google-reviews.routes.js";
 import adminMediaRoutes from "./routes/admin.media.routes.js";
 import adminRoomsRoutes from "./routes/admin.rooms.routes.js";
 import adminSettingsRoutes from "./routes/admin.settings.routes.js";
@@ -85,6 +86,7 @@ export function createApp() {
   app.use("/api/admin/amenities", adminAmenitiesRoutes);
   app.use("/api/admin/attractions", adminAttractionsRoutes);
   app.use("/api/admin/settings", adminSettingsRoutes);
+  app.use("/api/admin/google-reviews", adminGoogleReviewsRoutes);
   app.use("/api/admin/media", adminMediaRoutes);
 
   app.use(errorMiddleware);

@@ -8,6 +8,8 @@ import type {
   DashboardResponse,
   Enquiry,
   EnquiryStatus,
+  GoogleReviewItem,
+  GoogleReviewsSettings,
   MediaRef,
   PaginationMeta,
   PricingBreakdown,
@@ -109,6 +111,84 @@ async function apiRequest<T>(
   }
 
   return data as T;
+}
+
+function extractDownloadFilename(
+  contentDisposition: string | null,
+  fallback: string
+): string {
+  if (!contentDisposition) return fallback;
+  const match =
+    /filename\*=UTF-8''([^;]+)|filename="([^"]+)"|filename=([^;]+)/i.exec(
+      contentDisposition
+    );
+  const raw = match?.[1] || match?.[2] || match?.[3];
+  if (!raw) return fallback;
+  try {
+    return decodeURIComponent(raw.trim());
+  } catch {
+    return raw.trim();
+  }
+}
+
+async function downloadPdfFile(
+  path: string,
+  fallbackFilename: string
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "GET",
+      headers: { Accept: "application/pdf, application/json" },
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "Unable to reach the Hotel Ramodhya server. Please try again.",
+      "NETWORK_ERROR"
+    );
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      inMemoryCsrfToken = null;
+      onUnauthorizedCallback?.();
+    }
+    const data = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      message?: string;
+      code?: string;
+    };
+    throw new ApiError(
+      response.status,
+      data.error ||
+        data.message ||
+        `Unable to generate PDF (${response.status}).`,
+      data.code || "PDF_ERROR"
+    );
+  }
+
+  const blob = await response.blob();
+  const filename = extractDownloadFilename(
+    response.headers.get("content-disposition"),
+    fallbackFilename
+  );
+
+  const objectUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => {
+    window.URL.revokeObjectURL(objectUrl);
+  }, 1500);
+
+  return filename;
 }
 
 export const adminApi = {
@@ -243,7 +323,7 @@ export const adminApi = {
 
   createBooking(payload: {
     guestName: string;
-    phone: string;
+    phone?: string;
     email?: string;
     roomTypeId: string;
     tariffId?: string;
@@ -285,6 +365,14 @@ export const adminApi = {
     });
   },
 
+  downloadBookingVoucherPdf(id: string, reference?: string) {
+    const safeRef = (reference || id).replace(/[^A-Za-z0-9_-]/g, "-");
+    return downloadPdfFile(
+      `/api/admin/bookings/${id}/voucher-pdf`,
+      `Hotel-Ramodhya-Voucher-${safeRef}.pdf`
+    );
+  },
+
   // Enquiries
   listEnquiries(params: {
     status?: string;
@@ -318,6 +406,14 @@ export const adminApi = {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+  },
+
+  downloadEnquirySummaryPdf(id: string, reference?: string) {
+    const safeRef = (reference || id).replace(/[^A-Za-z0-9_-]/g, "-");
+    return downloadPdfFile(
+      `/api/admin/enquiries/${id}/summary-pdf`,
+      `Hotel-Ramodhya-Enquiry-${safeRef}.pdf`
+    );
   },
 
   confirmEnquiryAsBooking(
@@ -637,6 +733,82 @@ export const adminApi = {
     return apiRequest<{ settings: WebsiteSettings }>("/api/admin/settings", {
       method: "PUT",
       body: JSON.stringify(payload),
+    });
+  },
+
+  // Google Reviews
+  getGoogleReviews() {
+    return apiRequest<{
+      settings: GoogleReviewsSettings;
+      items: GoogleReviewItem[];
+    }>("/api/admin/google-reviews");
+  },
+
+  updateGoogleReviewsSettings(payload: GoogleReviewsSettings) {
+    return apiRequest<{ settings: GoogleReviewsSettings }>(
+      "/api/admin/google-reviews/settings",
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  createGoogleReview(payload: {
+    reviewerName: string;
+    rating: number;
+    reviewText: string;
+    reviewDate?: string;
+    isPublished: boolean;
+  }) {
+    return apiRequest<{ review: GoogleReviewItem }>(
+      "/api/admin/google-reviews",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  updateGoogleReview(
+    id: string,
+    payload: {
+      reviewerName: string;
+      rating: number;
+      reviewText: string;
+      reviewDate?: string;
+      isPublished: boolean;
+    }
+  ) {
+    return apiRequest<{ review: GoogleReviewItem }>(
+      `/api/admin/google-reviews/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  toggleGoogleReviewVisibility(id: string) {
+    return apiRequest<{ review: GoogleReviewItem }>(
+      `/api/admin/google-reviews/${id}/toggle-visibility`,
+      { method: "POST" }
+    );
+  },
+
+  reorderGoogleReviews(orderedIds: string[]) {
+    return apiRequest<{ items: GoogleReviewItem[] }>(
+      "/api/admin/google-reviews/reorder",
+      {
+        method: "POST",
+        body: JSON.stringify({ orderedIds }),
+      }
+    );
+  },
+
+  deleteGoogleReview(id: string) {
+    return apiRequest<{ ok: boolean }>(`/api/admin/google-reviews/${id}`, {
+      method: "DELETE",
     });
   },
 

@@ -7,6 +7,7 @@ import { AmenityCategory } from "../models/AmenityCategory.js";
 import { Attraction, type IAttraction } from "../models/Attraction.js";
 import { nextReferenceNumber } from "../models/Counter.js";
 import { Enquiry } from "../models/Enquiry.js";
+import { GoogleReview } from "../models/GoogleReview.js";
 import { RoomType, type IRoomType } from "../models/RoomType.js";
 import { SiteSettings, type ISiteSettings } from "../models/SiteSettings.js";
 import { emitEnquiryCreated } from "../realtime/socket.js";
@@ -35,7 +36,9 @@ import {
   NotFoundError,
 } from "../utils/errors.js";
 import {
+  serializeGoogleReviewsSettings,
   serializePricingSnapshot,
+  serializePublicGoogleReview,
   serializePublicTariff,
 } from "../utils/serializers.js";
 
@@ -314,20 +317,44 @@ router.get(
   })
 );
 
+function serializePublicGoogleReviewsPayload(
+  settings: Pick<ISiteSettings, "googleReviews"> | null,
+  publishedReviews: Array<{
+    _id: mongoose.Types.ObjectId;
+    reviewerName: string;
+    rating: number;
+    reviewText: string;
+    reviewDate: string;
+  }>
+) {
+  const displaySettings = serializeGoogleReviewsSettings(settings?.googleReviews);
+  return {
+    ...displaySettings,
+    reviews: displaySettings.showOnHome
+      ? publishedReviews.map(serializePublicGoogleReview)
+      : [],
+  };
+}
+
 router.get(
   "/api/public/bootstrap",
   asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store, private");
-    const [rooms, amenitiesPayload, attractions, settings] = await Promise.all([
-      RoomType.find({ isPublished: true })
-        .sort({ sortOrder: 1, createdAt: 1 })
-        .lean(),
-      fetchGroupedPublicAmenities(),
-      Attraction.find({ isPublished: true })
-        .sort({ sortOrder: 1, createdAt: 1 })
-        .lean(),
-      SiteSettings.findOne({ key: "primary" }).lean(),
-    ]);
+    const [rooms, amenitiesPayload, attractions, settings, publishedReviews] =
+      await Promise.all([
+        RoomType.find({ isPublished: true })
+          .sort({ sortOrder: 1, createdAt: 1 })
+          .lean(),
+        fetchGroupedPublicAmenities(),
+        Attraction.find({ isPublished: true })
+          .sort({ sortOrder: 1, createdAt: 1 })
+          .lean(),
+        SiteSettings.findOne({ key: "primary" }).lean(),
+        GoogleReview.find({ isPublished: true })
+          .sort({ sortOrder: 1, createdAt: 1 })
+          .select("_id reviewerName rating reviewText reviewDate")
+          .lean(),
+      ]);
 
     const tariffsMap = await getTariffsForRoomsMap(
       rooms.map((r) => r._id),
@@ -342,6 +369,31 @@ router.get(
       amenities: amenitiesPayload.amenities,
       attractions: attractions.map(serializePublicAttraction),
       settings: serializePublicSettings(settings),
+      googleReviews: serializePublicGoogleReviewsPayload(
+        settings,
+        publishedReviews
+      ),
+    });
+  })
+);
+
+router.get(
+  "/api/public/google-reviews",
+  asyncHandler(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, private");
+    const [settings, publishedReviews] = await Promise.all([
+      SiteSettings.findOne({ key: "primary" }).select("googleReviews").lean(),
+      GoogleReview.find({ isPublished: true })
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .select("_id reviewerName rating reviewText reviewDate")
+        .lean(),
+    ]);
+
+    res.json({
+      googleReviews: serializePublicGoogleReviewsPayload(
+        settings,
+        publishedReviews
+      ),
     });
   })
 );

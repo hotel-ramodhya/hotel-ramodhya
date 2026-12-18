@@ -56,22 +56,10 @@ export default function HomeVideoHero() {
 
   return (
     <section className="hero-video" aria-label="Welcome to Hotel Ramodhya">
-      {/* Subtle still backdrop from the footage fills wide viewports harmoniously */}
-      <div
-        className="hero-video__ambient"
-        aria-hidden="true"
-        style={{ backgroundImage: `url(${HERO_POSTER_SRC})` }}
-      />
-
       <div className="site-container hero-video__grid">
         <div className="hero-video__copy">
           <h1 className="hero-editorial__title">
-            <span className="hero-editorial__title-line">
-              A comfortable stay
-            </span>{" "}
-            <span className="hero-editorial__title-line">
-              on Ram Path, Ayodhya
-            </span>
+            A comfortable stay on Ram Path, Ayodhya
           </h1>
           <p className="hero-editorial__desc">
             Rest well, just moments from Ayodhya&apos;s sacred landmarks.
@@ -89,11 +77,6 @@ export default function HomeVideoHero() {
         </div>
 
         <div className="hero-video__media-col">
-          <div
-            className="hero-video__panel-bg"
-            aria-hidden="true"
-            style={{ backgroundImage: `url(${HERO_POSTER_SRC})` }}
-          />
           <div className="hero-video__frame">
             <video
               ref={videoRef}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useAdminStore } from "@/components/AdminStoreProvider";
-import { CloseIcon } from "@/components/Icons";
+import { CloseIcon, DownloadIcon } from "@/components/Icons";
 import { PricingBreakdownCard } from "@/components/PricingBreakdownCard";
 import { BookingStatusBadge } from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
@@ -226,7 +226,12 @@ export function BookingFormModal({
       setError("Guest name is required.");
       return;
     }
-    if (!phone.trim() || phone.trim().length < 7) {
+    const trimmedPhone = phone.trim();
+    if (initialEnquiry && !trimmedPhone) {
+      setError("Please enter a valid contact phone number.");
+      return;
+    }
+    if (trimmedPhone && trimmedPhone.length < 7) {
       setError("Please enter a valid contact phone number.");
       return;
     }
@@ -345,7 +350,7 @@ export function BookingFormModal({
 
             <div className="field">
               <label htmlFor="bk-phone" className="field__label">
-                Phone Number *
+                {initialEnquiry ? "Phone Number *" : "Phone Number (optional)"}
               </label>
               <input
                 id="bk-phone"
@@ -357,7 +362,7 @@ export function BookingFormModal({
                   setPhone(e.target.value);
                   if (error) setError(null);
                 }}
-                required
+                required={Boolean(initialEnquiry)}
               />
             </div>
           </div>
@@ -626,6 +631,8 @@ export function BookingDetailModal({
   const [editQuote, setEditQuote] = useState<PricingBreakdown | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentBooking(booking);
@@ -641,6 +648,8 @@ export function BookingDetailModal({
     setInternalNotes(booking.internalNotes);
     setEditQuote(null);
     setError(null);
+    setDownloadingPdf(false);
+    setPdfError(null);
   }, [booking, initialMode]);
 
   useEffect(() => {
@@ -744,6 +753,26 @@ export function BookingDetailModal({
     }
   };
 
+  const handleDownloadVoucher = async () => {
+    if (!currentBooking || downloadingPdf) return;
+    setPdfError(null);
+    setDownloadingPdf(true);
+    try {
+      await adminApi.downloadBookingVoucherPdf(
+        currentBooking.id,
+        currentBooking.reference
+      );
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : "Unable to generate booking voucher PDF."
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   return (
     <div
       className="modal-backdrop"
@@ -759,22 +788,58 @@ export function BookingDetailModal({
         aria-labelledby="booking-detail-title"
       >
         <div className="modal-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div className="modal-head__title-group">
             <h2 id="booking-detail-title" className="modal-head__title">
               {currentBooking.reference} · {currentBooking.guestName}
             </h2>
             <BookingStatusBadge stayStatus={currentBooking.stayStatus} />
           </div>
-          <button
-            type="button"
-            className="modal-close-btn"
-            aria-label="Close booking details"
-            disabled={submitting}
-            onClick={onClose}
-          >
-            <CloseIcon />
-          </button>
+          <div className="modal-head__actions">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadVoucher()}
+            >
+              <DownloadIcon />
+              {downloadingPdf ? "Generating PDF…" : "Download Voucher"}
+            </button>
+            <button
+              type="button"
+              className="modal-close-btn"
+              aria-label="Close booking details"
+              disabled={submitting}
+              onClick={onClose}
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
+
+        {pdfError ? (
+          <div
+            className="alert alert--error"
+            role="alert"
+            style={{
+              margin: "12px 18px 0",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>{pdfError}</span>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadVoucher()}
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
 
         {mode === "view" ? (
           <>
@@ -782,9 +847,15 @@ export function BookingDetailModal({
               <div className="detail-grid">
                 <div>
                   <div className="record-card__k">Guest Contact</div>
-                  <div className="record-card__v">{currentBooking.phone}</div>
+                  {currentBooking.phone ? (
+                    <div className="record-card__v">{currentBooking.phone}</div>
+                  ) : null}
                   {currentBooking.email ? (
                     <div className="cell-secondary">{currentBooking.email}</div>
+                  ) : !currentBooking.phone ? (
+                    <div className="cell-secondary" style={{ marginTop: 0 }}>
+                      Not provided
+                    </div>
                   ) : null}
                 </div>
                 <div>

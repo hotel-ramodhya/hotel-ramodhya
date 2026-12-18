@@ -14,7 +14,12 @@ import {
   type ITariffSnapshot,
 } from "../models/Enquiry.js";
 import { RoomTariff } from "../models/RoomTariff.js";
+import { RoomType } from "../models/RoomType.js";
 import { SiteSettings } from "../models/SiteSettings.js";
+import {
+  buildEnquiryPdfData,
+  renderGuestDocumentPdf,
+} from "../services/pdf.service.js";
 import {
   assertRoomCapacityAvailable,
   lockRoomTypesInOrder,
@@ -129,6 +134,54 @@ router.get(
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     });
+  })
+);
+
+router.get(
+  "/:id/summary-pdf",
+  asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, private");
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      throw new NotFoundError("Enquiry not found.");
+    }
+
+    const [enquiry, settingsDoc] = await Promise.all([
+      Enquiry.findById(id),
+      SiteSettings.findOne({ key: "primary" }),
+    ]);
+    if (!enquiry) {
+      throw new NotFoundError("Enquiry not found.");
+    }
+
+    const [roomType, linkedBooking] = await Promise.all([
+      enquiry.roomTypeId
+        ? RoomType.findById(enquiry.roomTypeId).select("name").lean()
+        : Promise.resolve(null),
+      enquiry.linkedBookingId
+        ? Booking.findById(enquiry.linkedBookingId).select("reference").lean()
+        : Promise.resolve(null),
+    ]);
+
+    const pdfData = buildEnquiryPdfData({
+      enquiry,
+      roomName: roomType?.name || enquiry.preferredRoomName || "Preferred Room",
+      linkedBookingReference: linkedBooking?.reference,
+      settings: settingsDoc,
+    });
+    const pdfBuffer = await renderGuestDocumentPdf(pdfData);
+
+    const safeRef = (enquiry.reference || enquiry._id.toString()).replace(
+      /[^A-Za-z0-9_-]/g,
+      "-"
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="Hotel-Ramodhya-Enquiry-${safeRef}.pdf"`
+    );
+    res.send(pdfBuffer);
   })
 );
 

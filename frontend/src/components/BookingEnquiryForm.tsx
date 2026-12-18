@@ -145,6 +145,24 @@ export default function BookingEnquiryForm({
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined" || window.location.hash !== "#room-enquiry") {
+      return;
+    }
+    const scrollToHeading = () => {
+      const target = document.getElementById("room-enquiry");
+      if (target) {
+        target.scrollIntoView({ block: "start", behavior: "auto" });
+      }
+    };
+    const rafId = window.requestAnimationFrame(scrollToHeading);
+    const timerId = window.setTimeout(scrollToHeading, 120);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, []);
+
+  useEffect(() => {
     if (lockedRoom) {
       setRoomSlug(lockedRoom.slug);
       return;
@@ -467,7 +485,9 @@ export default function BookingEnquiryForm({
   return (
     <div id="booking-enquiry" className="enquiry-card">
       <div className="enquiry-card__header">
-        <h3 className="enquiry-card__title">{heading}</h3>
+        <h3 id="room-enquiry" className="enquiry-card__title">
+          {heading}
+        </h3>
         <p className="enquiry-card__desc">{description}</p>
       </div>
 
@@ -829,14 +849,28 @@ export default function BookingEnquiryForm({
       <div className="enquiry-card__footer">
         <p>
           Need immediate assistance? Call{" "}
-          <a href={`tel:${phonePrimary}`}>{phonePrimary}</a> or{" "}
-          <a
-            href={bookingEngineUrl || SITE_CONFIG.bookingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            open our online booking desk
-          </a>
+          <a href={`tel:${phonePrimary}`}>{phonePrimary}</a>
+          {bookingEngineUrl ? (
+            <>
+              {" "}
+              or{" "}
+              <a
+                href={bookingEngineUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                open our online booking desk
+              </a>
+            </>
+          ) : (
+            <>
+              {" "}
+              or{" "}
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                message us on WhatsApp
+              </a>
+            </>
+          )}
           .
         </p>
       </div>

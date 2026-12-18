@@ -206,6 +206,26 @@ export interface AttractionItem {
   sortOrder: number;
 }
 
+export interface GoogleReviewsSettings {
+  showOnHome: boolean;
+  overallRating: number;
+  totalReviewCount: number | null;
+  mapsListingUrl: string;
+  writeReviewUrl: string;
+}
+
+export interface GoogleReviewItem {
+  id: string;
+  reviewerName: string;
+  rating: number;
+  reviewText: string;
+  reviewDate: string;
+  isPublished: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WebsiteSettings {
   hotelName: string;
   locality: string;
@@ -225,6 +245,7 @@ export interface WebsiteSettings {
   cancellationPolicy: string;
   heroSlides: HeroSlideItem[];
   gallery: GalleryItem[];
+  googleReviews?: GoogleReviewsSettings;
 }
 
 export type AvailabilityStatus = "available" | "limited" | "sold_out";

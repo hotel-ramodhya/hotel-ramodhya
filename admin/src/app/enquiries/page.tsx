@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAdminStore } from "@/components/AdminStoreProvider";
 import { BookingFormModal } from "@/components/BookingModal";
-import { CloseIcon, SearchIcon } from "@/components/Icons";
+import { CloseIcon, DownloadIcon, SearchIcon } from "@/components/Icons";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
 import { PricingBreakdownCard } from "@/components/PricingBreakdownCard";
+import RowActionsMenu from "@/components/RowActionsMenu";
 import { EnquiryStatusBadge } from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
 import {
@@ -52,6 +53,14 @@ function EnquiriesContent() {
   const [confirmEnquiry, setConfirmEnquiry] = useState<Enquiry | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [downloadingPdfEnquiry, setDownloadingPdfEnquiry] =
+    useState<Enquiry | null>(null);
+  const [listPdfError, setListPdfError] = useState<{
+    enquiry: Enquiry;
+    message: string;
+  } | null>(null);
+  const [modalDownloadingPdf, setModalDownloadingPdf] = useState(false);
+  const [modalPdfError, setModalPdfError] = useState<string | null>(null);
 
   const loadEnquiries = useCallback(async () => {
     setLoading(true);
@@ -108,6 +117,47 @@ function EnquiriesContent() {
     setSelectedEnquiry(enq);
     setNotesDraft(enq.internalNotes);
     setActionError(null);
+    setModalPdfError(null);
+    setModalDownloadingPdf(false);
+  };
+
+  const handleDownloadListEnquiryPdf = async (enq: Enquiry) => {
+    if (downloadingPdfEnquiry) return;
+    setListPdfError(null);
+    setDownloadingPdfEnquiry(enq);
+    try {
+      await adminApi.downloadEnquirySummaryPdf(enq.id, enq.reference);
+    } catch (err) {
+      setListPdfError({
+        enquiry: enq,
+        message:
+          err instanceof Error
+            ? err.message
+            : "Unable to generate enquiry PDF.",
+      });
+    } finally {
+      setDownloadingPdfEnquiry(null);
+    }
+  };
+
+  const handleDownloadModalEnquiryPdf = async () => {
+    if (!selectedEnquiry || modalDownloadingPdf) return;
+    setModalPdfError(null);
+    setModalDownloadingPdf(true);
+    try {
+      await adminApi.downloadEnquirySummaryPdf(
+        selectedEnquiry.id,
+        selectedEnquiry.reference
+      );
+    } catch (err) {
+      setModalPdfError(
+        err instanceof Error
+          ? err.message
+          : "Unable to generate enquiry PDF."
+      );
+    } finally {
+      setModalDownloadingPdf(false);
+    }
   };
 
   const handleSaveNotes = async () => {
@@ -146,6 +196,36 @@ function EnquiriesContent() {
       {feedback ? (
         <div className="alert alert--success" role="status">
           {feedback}
+        </div>
+      ) : null}
+
+      {downloadingPdfEnquiry ? (
+        <div className="alert alert--info" role="status">
+          Generating PDF… ({downloadingPdfEnquiry.reference})
+        </div>
+      ) : null}
+
+      {listPdfError ? (
+        <div
+          className="alert alert--error"
+          role="alert"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{listPdfError.message}</span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={Boolean(downloadingPdfEnquiry)}
+            onClick={() => void handleDownloadListEnquiryPdf(listPdfError.enquiry)}
+          >
+            Retry
+          </button>
         </div>
       ) : null}
 
@@ -352,6 +432,21 @@ function EnquiriesContent() {
                                 View Booking
                               </Link>
                             ) : null}
+                            <RowActionsMenu
+                              label={`More actions for enquiry ${enq.reference}`}
+                              disabled={downloadingPdfEnquiry?.id === enq.id}
+                              items={[
+                                {
+                                  label:
+                                    downloadingPdfEnquiry?.id === enq.id
+                                      ? "Generating PDF…"
+                                      : "Download Enquiry PDF",
+                                  disabled: Boolean(downloadingPdfEnquiry),
+                                  onSelect: () =>
+                                    void handleDownloadListEnquiryPdf(enq),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -432,6 +527,21 @@ function EnquiriesContent() {
                           View Booking
                         </Link>
                       ) : null}
+                      <RowActionsMenu
+                        label={`More actions for enquiry ${enq.reference}`}
+                        disabled={downloadingPdfEnquiry?.id === enq.id}
+                        items={[
+                          {
+                            label:
+                              downloadingPdfEnquiry?.id === enq.id
+                                ? "Generating PDF…"
+                                : "Download Enquiry PDF",
+                            disabled: Boolean(downloadingPdfEnquiry),
+                            onSelect: () =>
+                              void handleDownloadListEnquiryPdf(enq),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 );
@@ -487,22 +597,60 @@ function EnquiriesContent() {
             aria-labelledby="enquiry-detail-title"
           >
             <div className="modal-head">
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div className="modal-head__title-group">
                 <h2 id="enquiry-detail-title" className="modal-head__title">
                   {selectedEnquiry.reference} · {selectedEnquiry.guestName}
                 </h2>
                 <EnquiryStatusBadge status={selectedEnquiry.status} />
               </div>
-              <button
-                type="button"
-                className="modal-close-btn"
-                aria-label="Close enquiry details"
-                disabled={savingDetail}
-                onClick={() => setSelectedEnquiry(null)}
-              >
-                <CloseIcon />
-              </button>
+              <div className="modal-head__actions">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={modalDownloadingPdf}
+                  onClick={() => void handleDownloadModalEnquiryPdf()}
+                >
+                  <DownloadIcon />
+                  {modalDownloadingPdf
+                    ? "Generating PDF…"
+                    : "Download Enquiry PDF"}
+                </button>
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  aria-label="Close enquiry details"
+                  disabled={savingDetail}
+                  onClick={() => setSelectedEnquiry(null)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
             </div>
+
+            {modalPdfError ? (
+              <div
+                className="alert alert--error"
+                role="alert"
+                style={{
+                  margin: "12px 18px 0",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span>{modalPdfError}</span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={modalDownloadingPdf}
+                  onClick={() => void handleDownloadModalEnquiryPdf()}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
 
             <div className="modal-body">
               <div className="detail-grid">
@@ -621,6 +769,13 @@ function EnquiriesContent() {
                 >
                   Confirm as Booking
                 </button>
+              ) : selectedEnquiry.linkedBookingId ? (
+                <Link
+                  href={`/bookings?bookingId=${selectedEnquiry.linkedBookingId}`}
+                  className="btn btn-primary"
+                >
+                  Open Linked Booking
+                </Link>
               ) : null}
             </div>
           </div>

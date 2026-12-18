@@ -18,6 +18,10 @@ import {
 } from "../services/availability.service.js";
 import { calculateStayPricing } from "../services/pricing.service.js";
 import {
+  buildBookingPdfData,
+  renderGuestDocumentPdf,
+} from "../services/pdf.service.js";
+import {
   buildTariffSnapshot,
   isTariffApplicableForDates,
 } from "../services/tariff.service.js";
@@ -48,8 +52,14 @@ const createBookingSchema = z.object({
   phone: z
     .string()
     .trim()
-    .min(7, "Please enter a valid contact phone number.")
-    .max(30),
+    .nullish()
+    .transform((val) => val ?? "")
+    .refine((val) => !val || val.length >= 7, {
+      message: "Please enter a valid contact phone number.",
+    })
+    .refine((val) => !val || val.length <= 30, {
+      message: "Phone number must be 30 characters or fewer.",
+    }),
   email: z
     .string()
     .trim()
@@ -295,6 +305,51 @@ router.get(
       pricing: serializePricingSnapshot(pricing),
       tariffApplicable: true,
     });
+  })
+);
+
+router.get(
+  "/:id/voucher-pdf",
+  asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, private");
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      throw new NotFoundError("Booking not found.");
+    }
+
+    const [booking, settingsDoc] = await Promise.all([
+      Booking.findById(id),
+      SiteSettings.findOne({ key: "primary" }),
+    ]);
+    if (!booking) {
+      throw new NotFoundError("Booking not found.");
+    }
+
+    const roomType = await RoomType.findById(booking.roomTypeId)
+      .select("name")
+      .lean();
+    const pdfData = buildBookingPdfData({
+      booking,
+      roomName: roomType?.name || "Room Type",
+      settings: settingsDoc,
+    });
+    const pdfBuffer = await renderGuestDocumentPdf(pdfData);
+
+    const safeRef = (booking.reference || booking._id.toString()).replace(
+      /[^A-Za-z0-9_-]/g,
+      "-"
+    );
+    const prefix =
+      booking.status === "cancelled"
+        ? "Hotel-Ramodhya-Cancelled-Booking"
+        : "Hotel-Ramodhya-Voucher";
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${prefix}-${safeRef}.pdf"`
+    );
+    res.send(pdfBuffer);
   })
 );
 
