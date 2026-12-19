@@ -259,7 +259,7 @@ export default function AvailabilityBar({
               label="Adults"
               value={adults}
               min={1}
-              max={25}
+              max={30}
               onChange={setAdults}
               className="availability-field"
             />
@@ -335,9 +335,8 @@ export default function AvailabilityBar({
                   {activeQuery.adults} Adult
                   {activeQuery.adults === 1 ? "" : "s"}
                   {activeQuery.children > 0
-                    ? `, ${activeQuery.children} Child${
-                        activeQuery.children === 1 ? "" : "ren"
-                      }`
+                    ? `, ${activeQuery.children} Child${activeQuery.children === 1 ? "" : "ren"
+                    }`
                     : ""}
                 </div>
               ) : null}
