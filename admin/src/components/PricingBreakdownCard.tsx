@@ -1,22 +1,43 @@
-import { formatCurrencyINR } from "@/lib/dates";
-import type { PricingBreakdown } from "@/lib/types";
+import { PaymentStatusBadge } from "@/components/StatusBadge";
+import {
+  calculateRemainingBalance,
+  derivePaymentStatus,
+  formatCurrencyINR,
+} from "@/lib/dates";
+import type { PaymentStatus, PricingBreakdown } from "@/lib/types";
 
 interface PricingBreakdownCardProps {
   pricing: PricingBreakdown;
   title?: string;
+  advancePaid?: number;
+  remainingBalance?: number;
+  paymentStatus?: PaymentStatus;
+  showPaymentSummary?: boolean;
 }
 
 export function PricingBreakdownCard({
   pricing,
   title,
+  advancePaid = 0,
+  remainingBalance,
+  paymentStatus,
+  showPaymentSummary = false,
 }: PricingBreakdownCardProps) {
   const stayLabel = `${pricing.nights} ${
     pricing.nights === 1 ? "night" : "nights"
   } × ${pricing.rooms} ${pricing.rooms === 1 ? "room" : "rooms"}`;
 
+  const hasGst = pricing.gstPercent > 0;
+  const effectiveBalance =
+    remainingBalance !== undefined
+      ? remainingBalance
+      : calculateRemainingBalance(pricing.total, advancePaid);
+  const effectivePaymentStatus =
+    paymentStatus ?? derivePaymentStatus(pricing.total, advancePaid);
+
   const roomRowLabel = pricing.isPackageRate
-    ? `Room & plan (${pricing.planCode || "Package"})`
-    : "Room charge";
+    ? `Room Price (${pricing.planCode || "Package"})`
+    : "Room Price";
 
   return (
     <div
@@ -41,7 +62,7 @@ export function PricingBreakdownCard({
           color: "var(--ink-dark)",
         }}
       >
-        <span>{title || "Pricing Breakdown"}</span>
+        <span>{title || "Live Booking Summary"}</span>
         <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
           {stayLabel}
         </span>
@@ -63,12 +84,25 @@ export function PricingBreakdownCard({
             color: "var(--ink-body)",
           }}
         >
-          <dt>
-            {roomRowLabel} ({formatCurrencyINR(pricing.perNightRoomCharge)}/night)
-          </dt>
+          <dt>{roomRowLabel}</dt>
           <dd style={{ margin: 0, fontWeight: 500 }}>
-            {formatCurrencyINR(pricing.roomCharge)}
+            {formatCurrencyINR(pricing.perNightRoomCharge)}
           </dd>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: 12,
+            color: "var(--ink-body)",
+          }}
+        >
+          <dt>
+            Number of Nights
+            {pricing.rooms > 1 ? ` (× ${pricing.rooms} rooms)` : ""}
+          </dt>
+          <dd style={{ margin: 0, fontWeight: 500 }}>{pricing.nights}</dd>
         </div>
 
         {pricing.hasAdditionalTariff ? (
@@ -101,7 +135,7 @@ export function PricingBreakdownCard({
             fontWeight: 600,
           }}
         >
-          <dt>Subtotal before GST</dt>
+          <dt>Subtotal</dt>
           <dd style={{ margin: 0 }}>{formatCurrencyINR(pricing.subtotal)}</dd>
         </div>
 
@@ -113,7 +147,7 @@ export function PricingBreakdownCard({
             color: "var(--ink-body)",
           }}
         >
-          <dt>GST ({pricing.gstPercent}%)</dt>
+          <dt>{hasGst ? `GST (${pricing.gstPercent}%)` : "GST (Not applied)"}</dt>
           <dd style={{ margin: 0 }}>{formatCurrencyINR(pricing.gstAmount)}</dd>
         </div>
 
@@ -134,7 +168,7 @@ export function PricingBreakdownCard({
           }}
         >
           <dt>
-            Total including GST
+            Grand Total
             <span
               style={{
                 display: "block",
@@ -143,13 +177,58 @@ export function PricingBreakdownCard({
                 color: "var(--ink-muted)",
               }}
             >
-              {formatCurrencyINR(pricing.perNightTotal)}/night incl. GST
+              {hasGst
+                ? `${formatCurrencyINR(pricing.perNightTotal)}/night incl. ${pricing.gstPercent}% GST`
+                : `${formatCurrencyINR(pricing.perNightTotal)}/night · No GST`}
             </span>
           </dt>
           <dd style={{ margin: 0, color: "#9a3412", fontSize: "1.05rem" }}>
             {formatCurrencyINR(pricing.total)}
           </dd>
         </div>
+
+        {showPaymentSummary ? (
+          <>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 12,
+                paddingTop: 6,
+                color: "var(--ink-body)",
+              }}
+            >
+              <dt>Advance Paid</dt>
+              <dd style={{ margin: 0, fontWeight: 600 }}>
+                {formatCurrencyINR(advancePaid)}
+              </dd>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                color: "var(--ink-dark)",
+                fontWeight: 700,
+              }}
+            >
+              <dt style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span>Remaining Balance</span>
+                <PaymentStatusBadge status={effectivePaymentStatus} />
+              </dt>
+              <dd
+                style={{
+                  margin: 0,
+                  color:
+                    effectiveBalance > 0 ? "#9a3412" : "#166534",
+                }}
+              >
+                {formatCurrencyINR(effectiveBalance)}
+              </dd>
+            </div>
+          </>
+        ) : null}
       </dl>
     </div>
   );

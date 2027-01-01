@@ -2,6 +2,7 @@ import type {
   AvailabilityStatus,
   BookingStayStatus,
   EnquiryStatus,
+  PaymentStatus,
 } from "@/lib/types";
 
 export function BookingStatusBadge({
@@ -56,4 +57,14 @@ export function RoomVisibilityBadge({ isPublished }: { isPublished: boolean }) {
       {isPublished ? "Published" : "Hidden"}
     </span>
   );
+}
+
+export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
+  if (status === "paid") {
+    return <span className="badge badge--confirmed">Paid</span>;
+  }
+  if (status === "partially_paid") {
+    return <span className="badge badge--new">Partially Paid</span>;
+  }
+  return <span className="badge badge--closed">Unpaid</span>;
 }

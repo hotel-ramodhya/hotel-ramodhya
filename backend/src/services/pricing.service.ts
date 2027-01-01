@@ -174,9 +174,32 @@ export function calculateStayPricing(
     gstPercent,
     gstAmount: fromPaise(gstPaise),
     total: fromPaise(totalPaise),
-    taxInclusiveLabel: gstPercent > 0 ? `Incl. ${gstPercent}% GST` : "Incl. GST",
+    taxInclusiveLabel:
+      gstPercent > 0 ? `Incl. ${gstPercent}% GST` : "No GST applied",
     isPackageRate: pricingMode === "package",
     ...(input.planCode ? { planCode: input.planCode } : {}),
     ...(input.planLabel ? { planLabel: input.planLabel } : {}),
   };
+}
+
+export type PaymentStatus = "unpaid" | "partially_paid" | "paid";
+
+export function calculateRemainingBalance(
+  grandTotal: number,
+  advancePaid: number
+): number {
+  const totalPaise = toPaise(grandTotal);
+  const paidPaise = toPaise(advancePaid);
+  return fromPaise(Math.max(0, totalPaise - paidPaise));
+}
+
+export function derivePaymentStatus(
+  grandTotal: number,
+  advancePaid: number
+): PaymentStatus {
+  const totalPaise = toPaise(grandTotal);
+  const paidPaise = toPaise(advancePaid);
+  if (paidPaise <= 0) return "unpaid";
+  if (paidPaise >= totalPaise) return "paid";
+  return "partially_paid";
 }

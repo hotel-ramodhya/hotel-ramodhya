@@ -1,6 +1,7 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
+import { runWithTransaction } from "../config/db.js";
 import {
   requireAdminAuth,
   requireCsrfProtection,
@@ -160,19 +161,39 @@ router.post(
   "/",
   asyncHandler(async (req, res) => {
     const parsed = googleReviewInputSchema.parse(req.body);
-    const lastItem = await GoogleReview.findOne({})
-      .sort({ sortOrder: -1, createdAt: -1 })
-      .select("sortOrder")
-      .lean();
-    const nextSortOrder = (lastItem?.sortOrder ?? 0) + 1;
+    const created = await runWithTransaction(async (session) => {
+      const existing = await GoogleReview.find({})
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .select("_id")
+        .session(session)
+        .lean();
 
-    const created = await GoogleReview.create({
-      reviewerName: parsed.reviewerName,
-      rating: parsed.rating,
-      reviewText: parsed.reviewText,
-      reviewDate: parsed.reviewDate,
-      isPublished: parsed.isPublished,
-      sortOrder: nextSortOrder,
+      if (existing.length > 0) {
+        await GoogleReview.bulkWrite(
+          existing.map((doc, idx) => ({
+            updateOne: {
+              filter: { _id: doc._id },
+              update: { $set: { sortOrder: idx + 2 } },
+            },
+          })),
+          { session }
+        );
+      }
+
+      const [doc] = await GoogleReview.create(
+        [
+          {
+            reviewerName: parsed.reviewerName,
+            rating: parsed.rating,
+            reviewText: parsed.reviewText,
+            reviewDate: parsed.reviewDate,
+            isPublished: parsed.isPublished,
+            sortOrder: 1,
+          },
+        ],
+        { session }
+      );
+      return doc;
     });
 
     res.status(201).json({ review: serializeAdminGoogleReview(created) });
@@ -188,14 +209,41 @@ router.post(
         throw new BadRequestError("Invalid review ID in reorder list.");
       }
     }
+    if (new Set(orderedIds).size !== orderedIds.length) {
+      throw new BadRequestError("Duplicate review IDs in reorder list.");
+    }
 
-    await Promise.all(
-      orderedIds.map((id, index) =>
-        GoogleReview.updateOne({ _id: id }, { $set: { sortOrder: index + 1 } })
-      )
-    );
+    const items = await runWithTransaction(async (session) => {
+      const existing = await GoogleReview.find({})
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .select("_id")
+        .session(session)
+        .lean();
+      const existingSet = new Set(existing.map((d) => d._id.toString()));
+      const validRequested = orderedIds.filter((id) => existingSet.has(id));
+      const requestedSet = new Set(validRequested);
+      const remainingIds = existing
+        .map((d) => d._id.toString())
+        .filter((id) => !requestedSet.has(id));
+      const finalOrder = [...validRequested, ...remainingIds];
 
-    const items = await GoogleReview.find({}).sort({ sortOrder: 1, createdAt: 1 });
+      if (finalOrder.length > 0) {
+        await GoogleReview.bulkWrite(
+          finalOrder.map((id, index) => ({
+            updateOne: {
+              filter: { _id: new mongoose.Types.ObjectId(id) },
+              update: { $set: { sortOrder: index + 1 } },
+            },
+          })),
+          { session }
+        );
+      }
+
+      return GoogleReview.find({})
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .session(session);
+    });
+
     res.json({ items: items.map(serializeAdminGoogleReview) });
   })
 );
@@ -253,7 +301,31 @@ router.delete(
       throw new NotFoundError("Review not found.");
     }
 
-    const deleted = await GoogleReview.findByIdAndDelete(id);
+    const deleted = await runWithTransaction(async (session) => {
+      const removed = await GoogleReview.findByIdAndDelete(id).session(session);
+      if (!removed) return null;
+
+      const remaining = await GoogleReview.find({})
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .select("_id")
+        .session(session)
+        .lean();
+
+      if (remaining.length > 0) {
+        await GoogleReview.bulkWrite(
+          remaining.map((doc, idx) => ({
+            updateOne: {
+              filter: { _id: doc._id },
+              update: { $set: { sortOrder: idx + 1 } },
+            },
+          })),
+          { session }
+        );
+      }
+
+      return removed;
+    });
+
     if (!deleted) {
       throw new NotFoundError("Review not found.");
     }

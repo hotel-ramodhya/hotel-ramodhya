@@ -11,7 +11,10 @@ import {
 import { SearchIcon } from "@/components/Icons";
 import { RefreshingIndicator, SectionLoader } from "@/components/LoadingState";
 import RowActionsMenu from "@/components/RowActionsMenu";
-import { BookingStatusBadge } from "@/components/StatusBadge";
+import {
+  BookingStatusBadge,
+  PaymentStatusBadge,
+} from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
 import {
   calculateNights,
@@ -428,7 +431,13 @@ function BookingsContent() {
                               <strong>
                                 {formatCurrencyINR(booking.pricingSnapshot.total)}
                               </strong>{" "}
-                              (Incl. GST)
+                              {booking.pricingSnapshot.gstPercent > 0
+                                ? "(Incl. GST)"
+                                : "(No GST)"}
+                              {booking.advancePaid > 0 &&
+                              booking.paymentStatus === "partially_paid"
+                                ? ` · Paid ${formatCurrencyINR(booking.advancePaid)} · Bal ${formatCurrencyINR(booking.remainingBalance)}`
+                                : ""}
                             </div>
                           ) : booking.tariffSnapshot ? (
                             <div className="cell-secondary">
@@ -446,7 +455,10 @@ function BookingsContent() {
                           </span>
                         </td>
                         <td>
-                          <BookingStatusBadge stayStatus={booking.stayStatus} />
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                            <BookingStatusBadge stayStatus={booking.stayStatus} />
+                            <PaymentStatusBadge status={booking.paymentStatus} />
+                          </div>
                         </td>
                         <td>
                           <div className="row-actions">
@@ -516,7 +528,10 @@ function BookingsContent() {
                           {booking.phone ? ` · ${booking.phone}` : ""}
                         </div>
                       </div>
-                      <BookingStatusBadge stayStatus={booking.stayStatus} />
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <BookingStatusBadge stayStatus={booking.stayStatus} />
+                        <PaymentStatusBadge status={booking.paymentStatus} />
+                      </div>
                     </div>
 
                     <div className="record-card__meta">
@@ -532,10 +547,14 @@ function BookingsContent() {
                         <span className="record-card__v">
                           {booking.quantity} × {getRoomName(booking.roomTypeId)}
                           {booking.pricingSnapshot
-                            ? ` · ${formatCurrencyINR(booking.pricingSnapshot.total)} (Incl. GST)`
+                            ? ` · ${formatCurrencyINR(booking.pricingSnapshot.total)} ${booking.pricingSnapshot.gstPercent > 0 ? "(Incl. GST)" : "(No GST)"}`
                             : booking.tariffSnapshot
                               ? ` · ${formatCurrencyINR(booking.tariffSnapshot.estimatedTotal)}`
                               : ""}
+                          {booking.advancePaid > 0 &&
+                          booking.paymentStatus === "partially_paid"
+                            ? ` · Bal ${formatCurrencyINR(booking.remainingBalance)}`
+                            : ""}
                         </span>
                       </div>
                       <div className="record-card__kv">

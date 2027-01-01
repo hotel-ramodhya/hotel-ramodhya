@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
+import type { PaymentStatus } from "../services/pricing.service.js";
 import {
   pricingSnapshotSchema,
   tariffSnapshotSchema,
@@ -9,14 +10,46 @@ import {
 export type BookingStatus = "confirmed" | "cancelled";
 export type BookingSource = string;
 
+export interface IBookingPayment {
+  _id: Types.ObjectId;
+  amount: number;
+  method: string;
+  note: string;
+  idempotencyKey?: string;
+  recordedAt: Date;
+}
+
+const bookingPaymentSchema = new Schema<IBookingPayment>(
+  {
+    amount: { type: Number, required: true, min: 0 },
+    method: { type: String, trim: true, maxlength: 40, default: "Advance" },
+    note: { type: String, trim: true, maxlength: 300, default: "" },
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: undefined,
+    },
+    recordedAt: { type: Date, default: () => new Date() },
+  },
+  { _id: true }
+);
+
 export interface IBooking extends Document {
   reference: string;
+  createIdempotencyKey?: string;
   guestName: string;
   phone: string;
   email: string;
   roomTypeId: Types.ObjectId;
   tariffSnapshot?: ITariffSnapshot;
   pricingSnapshot?: IPricingSnapshot;
+  customPrice?: number;
+  applyGst: boolean;
+  advancePaid: number;
+  remainingBalance: number;
+  paymentStatus: PaymentStatus;
+  payments: IBookingPayment[];
   checkIn: string;
   checkOut: string;
   quantity: number;
@@ -34,6 +67,12 @@ export interface IBooking extends Document {
 const bookingSchema = new Schema<IBooking>(
   {
     reference: { type: String, required: true, unique: true, trim: true },
+    createIdempotencyKey: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: undefined,
+    },
     guestName: { type: String, required: true, trim: true },
     phone: { type: String, default: "", trim: true },
     email: { type: String, default: "", trim: true },
@@ -45,6 +84,17 @@ const bookingSchema = new Schema<IBooking>(
     },
     tariffSnapshot: { type: tariffSnapshotSchema, default: undefined },
     pricingSnapshot: { type: pricingSnapshotSchema, default: undefined },
+    customPrice: { type: Number, min: 0, default: undefined },
+    applyGst: { type: Boolean, default: true },
+    advancePaid: { type: Number, min: 0, default: 0 },
+    remainingBalance: { type: Number, min: 0, default: 0 },
+    paymentStatus: {
+      type: String,
+      enum: ["unpaid", "partially_paid", "paid"] satisfies PaymentStatus[],
+      default: "unpaid",
+      index: true,
+    },
+    payments: { type: [bookingPaymentSchema], default: [] },
     checkIn: { type: String, required: true, index: true },
     checkOut: { type: String, required: true, index: true },
     quantity: { type: Number, required: true, min: 1 },
@@ -85,6 +135,16 @@ bookingSchema.index(
     unique: true,
     partialFilterExpression: {
       linkedEnquiryId: { $exists: true, $type: "objectId" },
+    },
+  }
+);
+
+bookingSchema.index(
+  { createIdempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      createIdempotencyKey: { $exists: true, $type: "string" },
     },
   }
 );

@@ -13,7 +13,11 @@ import {
 } from "../models/SiteSettings.js";
 import type { RoomAvailabilitySource } from "../services/availability.service.js";
 import {
+  calculateRemainingBalance,
   calculateStayPricing,
+  derivePaymentStatus,
+  fromPaise,
+  toPaise,
   type PricingBreakdown,
 } from "../services/pricing.service.js";
 import { isTariffExpired, type TariffLike } from "../services/tariff.service.js";
@@ -143,6 +147,24 @@ export function serializeBooking(
     checkOutTime,
     now
   );
+  const pricingSnapshot = serializePricingSnapshot(booking.pricingSnapshot);
+  const tariffSnapshot = serializeTariffSnapshot(booking.tariffSnapshot);
+  const grandTotal =
+    pricingSnapshot?.total ?? tariffSnapshot?.estimatedTotal ?? 0;
+  const advancePaid = fromPaise(toPaise(booking.advancePaid ?? 0));
+  const remainingBalance =
+    booking.remainingBalance !== undefined && booking.remainingBalance !== null
+      ? fromPaise(toPaise(booking.remainingBalance))
+      : calculateRemainingBalance(grandTotal, advancePaid);
+  const applyGst =
+    booking.applyGst !== undefined
+      ? Boolean(booking.applyGst)
+      : pricingSnapshot
+        ? pricingSnapshot.gstRate > 0
+        : true;
+  const paymentStatus =
+    booking.paymentStatus ?? derivePaymentStatus(grandTotal, advancePaid);
+
   return {
     id: booking._id.toString(),
     reference: booking.reference,
@@ -150,8 +172,26 @@ export function serializeBooking(
     phone: booking.phone,
     email: booking.email || "",
     roomTypeId: booking.roomTypeId.toString(),
-    tariffSnapshot: serializeTariffSnapshot(booking.tariffSnapshot),
-    pricingSnapshot: serializePricingSnapshot(booking.pricingSnapshot),
+    tariffSnapshot,
+    pricingSnapshot,
+    customPrice:
+      booking.customPrice !== undefined && booking.customPrice !== null
+        ? booking.customPrice
+        : undefined,
+    applyGst,
+    advancePaid,
+    remainingBalance,
+    paymentStatus,
+    payments: (booking.payments || []).map((p) => ({
+      id: p._id.toString(),
+      amount: fromPaise(toPaise(p.amount)),
+      method: p.method || "Advance",
+      note: p.note || "",
+      recordedAt:
+        p.recordedAt instanceof Date
+          ? p.recordedAt.toISOString()
+          : new Date(p.recordedAt).toISOString(),
+    })),
     checkIn: booking.checkIn,
     checkOut: booking.checkOut,
     quantity: booking.quantity,

@@ -104,6 +104,15 @@ export type BookingStayStatus =
   | "departured"
   | "cancelled";
 export type BookingSource = string;
+export type PaymentStatus = "unpaid" | "partially_paid" | "paid";
+
+export interface BookingPaymentRecord {
+  id: string;
+  amount: number;
+  method: string;
+  note: string;
+  recordedAt: string;
+}
 
 export interface Booking {
   id: string;
@@ -114,6 +123,12 @@ export interface Booking {
   roomTypeId: string;
   tariffSnapshot?: TariffSnapshot;
   pricingSnapshot?: PricingBreakdown;
+  customPrice?: number;
+  applyGst: boolean;
+  advancePaid: number;
+  remainingBalance: number;
+  paymentStatus: PaymentStatus;
+  payments: BookingPaymentRecord[];
   checkIn: string;
   checkOut: string;
   quantity: number;

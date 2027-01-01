@@ -305,6 +305,8 @@ export const adminApi = {
     checkIn: string;
     checkOut: string;
     quantity: number;
+    customRoomPrice?: number;
+    applyGst?: boolean;
   }) {
     const qs = new URLSearchParams({
       roomTypeId: params.roomTypeId,
@@ -314,6 +316,12 @@ export const adminApi = {
     });
     if (params.tariffId) qs.set("tariffId", params.tariffId);
     if (params.enquiryId) qs.set("enquiryId", params.enquiryId);
+    if (params.customRoomPrice !== undefined) {
+      qs.set("customRoomPrice", String(params.customRoomPrice));
+    }
+    if (params.applyGst !== undefined) {
+      qs.set("applyGst", String(params.applyGst));
+    }
     return apiRequest<{
       pricing: PricingBreakdown;
       tariffApplicable: boolean;
@@ -334,6 +342,10 @@ export const adminApi = {
     children?: number;
     source?: BookingSource;
     internalNotes?: string;
+    customRoomPrice?: number;
+    applyGst?: boolean;
+    advancePaid?: number;
+    idempotencyKey?: string;
   }) {
     return apiRequest<{ booking: Booking }>("/api/admin/bookings", {
       method: "POST",
@@ -351,10 +363,27 @@ export const adminApi = {
       quantity: number;
       source?: string;
       internalNotes: string;
+      customRoomPrice?: number;
+      applyGst?: boolean;
     }
   ) {
     return apiRequest<{ booking: Booking }>(`/api/admin/bookings/${id}`, {
       method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  recordBookingPayment(
+    id: string,
+    payload: {
+      amount: number;
+      method?: string;
+      note?: string;
+      idempotencyKey?: string;
+    }
+  ) {
+    return apiRequest<{ booking: Booking }>(`/api/admin/bookings/${id}/payments`, {
+      method: "POST",
       body: JSON.stringify(payload),
     });
   },
@@ -430,6 +459,10 @@ export const adminApi = {
       adults?: number;
       children?: number;
       internalNotes?: string;
+      customRoomPrice?: number;
+      applyGst?: boolean;
+      advancePaid?: number;
+      idempotencyKey?: string;
     }
   ) {
     return apiRequest<{ booking: Booking; enquiry: Enquiry }>(

@@ -24,7 +24,14 @@ import {
   assertRoomCapacityAvailable,
   lockRoomTypesInOrder,
 } from "../services/availability.service.js";
-import { calculateStayPricing } from "../services/pricing.service.js";
+import {
+  calculateRemainingBalance,
+  calculateStayPricing,
+  derivePaymentStatus,
+  fromPaise,
+  HOTEL_TAX_CONFIG,
+  toPaise,
+} from "../services/pricing.service.js";
 import {
   buildTariffSnapshot,
   isTariffApplicableForDates,
@@ -50,6 +57,11 @@ const updateEnquirySchema = z.object({
   status: z.enum(["new", "contacted", "confirmed", "closed"]).optional(),
   internalNotes: z.string().trim().max(2000).optional(),
 });
+
+const optionalNonNegativeAmount = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  return val;
+}, z.coerce.number({ invalid_type_error: "Amount must be a valid number." }).finite("Amount must be a valid number.").min(0, "Amount cannot be negative.").max(10000000, "Amount exceeds maximum allowed limit.").optional());
 
 const confirmEnquirySchema = z.object({
   guestName: z.string().trim().min(1, "Guest name is required.").max(120),
@@ -80,6 +92,15 @@ const confirmEnquirySchema = z.object({
   adults: z.coerce.number().int().min(1).max(30).optional().default(2),
   children: z.coerce.number().int().min(0).max(30).optional().default(0),
   internalNotes: z.string().trim().max(2000).optional().default(""),
+  customRoomPrice: optionalNonNegativeAmount,
+  applyGst: z.boolean().optional().default(true),
+  advancePaid: optionalNonNegativeAmount,
+  idempotencyKey: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((val) => val || undefined),
 });
 
 function escapeRegex(value: string): string {
@@ -289,6 +310,13 @@ router.post(
       );
 
       const nights = calculateNights(parsed.checkIn, parsed.checkOut);
+      const gstRate = parsed.applyGst ? HOTEL_TAX_CONFIG.gstRate : 0;
+      const customRoomPrice =
+        parsed.customRoomPrice !== undefined
+          ? fromPaise(toPaise(parsed.customRoomPrice))
+          : undefined;
+      const advancePaid = fromPaise(toPaise(parsed.advancePaid ?? 0));
+
       let tariffSnapshot: ITariffSnapshot | undefined;
       let pricingSnapshot: IPricingSnapshot;
 
@@ -310,17 +338,28 @@ router.post(
             "Selected tariff plan is inactive or does not cover the full stay dates."
           );
         }
+        const pricingMode = tariff.pricingMode || "package";
+        const effectiveRoomRate =
+          pricingMode === "addon" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : roomType.displayedRate;
+        const effectiveTariffRate =
+          pricingMode === "package" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : tariff.nightlyRate;
+
         pricingSnapshot = calculateStayPricing({
-          roomNightlyRate: roomType.displayedRate,
-          tariffNightlyRate: tariff.nightlyRate,
-          tariffPricingMode: tariff.pricingMode || "package",
+          roomNightlyRate: effectiveRoomRate,
+          tariffNightlyRate: effectiveTariffRate,
+          tariffPricingMode: pricingMode,
           nights,
           rooms: parsed.quantity,
           planCode: tariff.mealPlanCode,
           planLabel: tariff.label,
+          gstRate,
         });
         tariffSnapshot = buildTariffSnapshot(
-          tariff,
+          { ...tariff.toObject(), nightlyRate: effectiveTariffRate },
           nights,
           parsed.quantity,
           pricingSnapshot
@@ -334,31 +373,42 @@ router.post(
           Boolean(enquiry.pricingSnapshot) &&
           enquiry.checkIn === parsed.checkIn &&
           enquiry.checkOut === parsed.checkOut &&
-          parsed.quantity === 1;
+          parsed.quantity === 1 &&
+          customRoomPrice === undefined &&
+          parsed.applyGst ===
+            ((enquiry.pricingSnapshot?.gstRate ?? HOTEL_TAX_CONFIG.gstRate) > 0);
 
         if (sameQuoteScope && enquiry.pricingSnapshot) {
           pricingSnapshot = enquiry.pricingSnapshot;
           tariffSnapshot = enquiry.tariffSnapshot;
         } else {
+          const pricingMode = enquiry.tariffSnapshot.pricingMode || "package";
           const baseRoomRate =
-            enquiry.pricingSnapshot?.perNightRoomCharge ?? roomType.displayedRate;
+            pricingMode === "addon" && customRoomPrice !== undefined
+              ? customRoomPrice
+              : enquiry.pricingSnapshot?.perNightRoomCharge ?? roomType.displayedRate;
+          const baseTariffRate =
+            pricingMode === "package" && customRoomPrice !== undefined
+              ? customRoomPrice
+              : enquiry.tariffSnapshot.nightlyRate;
+
           pricingSnapshot = calculateStayPricing({
             roomNightlyRate: baseRoomRate,
-            tariffNightlyRate: enquiry.tariffSnapshot.nightlyRate,
-            tariffPricingMode:
-              enquiry.tariffSnapshot.pricingMode || "package",
+            tariffNightlyRate: baseTariffRate,
+            tariffPricingMode: pricingMode,
             nights,
             rooms: parsed.quantity,
             planCode: enquiry.tariffSnapshot.mealPlanCode,
             planLabel: enquiry.tariffSnapshot.mealPlanLabel,
+            gstRate,
           });
           tariffSnapshot = {
             tariffId: enquiry.tariffSnapshot.tariffId,
             mealPlanCode: enquiry.tariffSnapshot.mealPlanCode,
             mealPlanLabel: enquiry.tariffSnapshot.mealPlanLabel,
             inclusions: [...(enquiry.tariffSnapshot.inclusions || [])],
-            nightlyRate: enquiry.tariffSnapshot.nightlyRate,
-            pricingMode: enquiry.tariffSnapshot.pricingMode || "package",
+            nightlyRate: baseTariffRate,
+            pricingMode,
             nights,
             estimatedTotal: pricingSnapshot.total,
             subtotal: pricingSnapshot.subtotal,
@@ -371,13 +421,32 @@ router.post(
         }
       } else {
         pricingSnapshot = calculateStayPricing({
-          roomNightlyRate: roomType.displayedRate,
+          roomNightlyRate:
+            customRoomPrice !== undefined
+              ? customRoomPrice
+              : roomType.displayedRate,
           nights,
           rooms: parsed.quantity,
           planCode: "EP",
           planLabel: "Room Only (EP)",
+          gstRate,
         });
       }
+
+      if (toPaise(advancePaid) > toPaise(pricingSnapshot.total)) {
+        throw new BadRequestError(
+          `Advance payment cannot exceed the grand total (${pricingSnapshot.total}).`
+        );
+      }
+
+      const remainingBalance = calculateRemainingBalance(
+        pricingSnapshot.total,
+        advancePaid
+      );
+      const paymentStatus = derivePaymentStatus(
+        pricingSnapshot.total,
+        advancePaid
+      );
 
       const reference = await nextReferenceNumber(
         "booking",
@@ -390,12 +459,34 @@ router.post(
         [
           {
             reference,
+            ...(parsed.idempotencyKey
+              ? { createIdempotencyKey: parsed.idempotencyKey }
+              : {}),
             guestName: parsed.guestName,
             phone: parsed.phone,
             email: parsed.email,
             roomTypeId: roomType._id,
             tariffSnapshot,
             pricingSnapshot,
+            ...(customRoomPrice !== undefined
+              ? { customPrice: customRoomPrice }
+              : {}),
+            applyGst: parsed.applyGst,
+            advancePaid,
+            remainingBalance,
+            paymentStatus,
+            payments:
+              advancePaid > 0
+                ? [
+                    {
+                      amount: advancePaid,
+                      method: "Advance",
+                      note: "Initial advance payment",
+                      idempotencyKey: "initial-advance",
+                      recordedAt: new Date(),
+                    },
+                  ]
+                : [],
             checkIn: parsed.checkIn,
             checkOut: parsed.checkOut,
             quantity: parsed.quantity,

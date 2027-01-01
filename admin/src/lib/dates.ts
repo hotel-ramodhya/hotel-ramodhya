@@ -1,3 +1,5 @@
+import type { PaymentStatus, PricingBreakdown } from "./types";
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const HOTEL_TIMEZONE = "Asia/Kolkata";
 
@@ -121,4 +123,104 @@ export function formatBookingSource(source?: string | null): string {
     enquiry: "Website Enquiry",
   };
   return legacyMap[raw] || raw;
+}
+
+export const ADMIN_GST_RATE = 0.05;
+export const ADMIN_GST_PERCENT = 5;
+
+export function toPaise(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  return Math.round((amount + Number.EPSILON) * 100);
+}
+
+export function fromPaise(paise: number): number {
+  return Math.round(paise) / 100;
+}
+
+export function calculateRemainingBalance(
+  grandTotal: number,
+  advancePaid: number
+): number {
+  return fromPaise(Math.max(0, toPaise(grandTotal) - toPaise(advancePaid)));
+}
+
+export function derivePaymentStatus(
+  grandTotal: number,
+  advancePaid: number
+): PaymentStatus {
+  const totalPaise = toPaise(grandTotal);
+  const paidPaise = toPaise(advancePaid);
+  if (paidPaise <= 0) return "unpaid";
+  if (paidPaise >= totalPaise) return "paid";
+  return "partially_paid";
+}
+
+export function calculateStayPricingLocal(input: {
+  roomNightlyRate: number;
+  tariffNightlyRate?: number;
+  tariffPricingMode?: "package" | "addon";
+  nights: number;
+  rooms: number;
+  applyGst: boolean;
+  planCode?: string;
+  planLabel?: string;
+}): PricingBreakdown {
+  const safeNights = Math.max(1, Math.floor(input.nights) || 1);
+  const safeRooms = Math.max(1, Math.floor(input.rooms) || 1);
+  const gstRate = input.applyGst ? ADMIN_GST_RATE : 0;
+  const gstPercent = input.applyGst ? ADMIN_GST_PERCENT : 0;
+
+  let pricingMode: PricingBreakdown["pricingMode"] = "room_only";
+  let perNightRoomPaise = toPaise(input.roomNightlyRate);
+  let perNightTariffPaise = 0;
+
+  if (
+    input.tariffNightlyRate !== undefined &&
+    Number.isFinite(input.tariffNightlyRate)
+  ) {
+    if (input.tariffPricingMode === "addon") {
+      pricingMode = "addon";
+      perNightRoomPaise = toPaise(input.roomNightlyRate);
+      perNightTariffPaise = toPaise(input.tariffNightlyRate);
+    } else {
+      pricingMode = "package";
+      perNightRoomPaise = toPaise(input.tariffNightlyRate);
+      perNightTariffPaise = 0;
+    }
+  }
+
+  const perNightSubtotalPaise = perNightRoomPaise + perNightTariffPaise;
+  const perNightGstPaise = Math.round(perNightSubtotalPaise * gstRate);
+  const perNightTotalPaise = perNightSubtotalPaise + perNightGstPaise;
+
+  const roomChargePaise = perNightRoomPaise * safeNights * safeRooms;
+  const tariffChargePaise = perNightTariffPaise * safeNights * safeRooms;
+  const subtotalPaise = roomChargePaise + tariffChargePaise;
+  const gstPaise = Math.round(subtotalPaise * gstRate);
+  const totalPaise = subtotalPaise + gstPaise;
+
+  return {
+    currency: "INR",
+    pricingMode,
+    nights: safeNights,
+    rooms: safeRooms,
+    perNightRoomCharge: fromPaise(perNightRoomPaise),
+    perNightTariffCharge: fromPaise(perNightTariffPaise),
+    perNightSubtotal: fromPaise(perNightSubtotalPaise),
+    perNightGstAmount: fromPaise(perNightGstPaise),
+    perNightTotal: fromPaise(perNightTotalPaise),
+    roomCharge: fromPaise(roomChargePaise),
+    tariffCharge: fromPaise(tariffChargePaise),
+    hasAdditionalTariff: tariffChargePaise > 0,
+    subtotal: fromPaise(subtotalPaise),
+    gstRate,
+    gstPercent,
+    gstAmount: fromPaise(gstPaise),
+    total: fromPaise(totalPaise),
+    taxInclusiveLabel:
+      gstPercent > 0 ? `Incl. ${gstPercent}% GST` : "No GST applied",
+    isPackageRate: pricingMode === "package",
+    ...(input.planCode ? { planCode: input.planCode } : {}),
+    ...(input.planLabel ? { planLabel: input.planLabel } : {}),
+  };
 }

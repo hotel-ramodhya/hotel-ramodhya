@@ -9,6 +9,13 @@ import type {
   ITariffSnapshot,
 } from "../models/Enquiry.js";
 import type { ISiteSettings } from "../models/SiteSettings.js";
+import {
+  calculateRemainingBalance,
+  derivePaymentStatus,
+  fromPaise,
+  toPaise,
+  type PaymentStatus,
+} from "../services/pricing.service.js";
 import { calculateNights } from "../utils/dates.js";
 
 const COLORS = {
@@ -132,6 +139,8 @@ interface PdfTemplateData {
   pricingSnapshot?: IPricingSnapshot;
   tariffSnapshot?: ITariffSnapshot;
   advancePaid?: number;
+  remainingBalance?: number;
+  paymentStatusLabel?: string;
   hotel: {
     name: string;
     address: string;
@@ -168,6 +177,12 @@ function buildHotelHeaderInfo(
   };
 }
 
+function formatPaymentStatusLabel(status: PaymentStatus): string {
+  if (status === "paid") return "Paid";
+  if (status === "partially_paid") return "Partially Paid";
+  return "Unpaid";
+}
+
 export function buildBookingPdfData(params: {
   booking: IBooking;
   roomName: string;
@@ -188,6 +203,18 @@ export function buildBookingPdfData(params: {
   const cancelledDate = isCancelled
     ? formatRecordDate(booking.cancelledAt)
     : undefined;
+
+  const grandTotal =
+    booking.pricingSnapshot?.total ??
+    booking.tariffSnapshot?.estimatedTotal ??
+    0;
+  const advancePaid = fromPaise(toPaise(booking.advancePaid ?? 0));
+  const remainingBalance =
+    booking.remainingBalance !== undefined && booking.remainingBalance !== null
+      ? fromPaise(toPaise(booking.remainingBalance))
+      : calculateRemainingBalance(grandTotal, advancePaid);
+  const paymentStatus =
+    booking.paymentStatus ?? derivePaymentStatus(grandTotal, advancePaid);
 
   return {
     kind: "booking",
@@ -224,7 +251,9 @@ export function buildBookingPdfData(params: {
     bookedVia: formatSourceLabel(booking.source) || undefined,
     pricingSnapshot: booking.pricingSnapshot,
     tariffSnapshot: booking.tariffSnapshot,
-    advancePaid: 0,
+    advancePaid,
+    remainingBalance,
+    paymentStatusLabel: formatPaymentStatusLabel(paymentStatus),
     hotel: buildHotelHeaderInfo(settings),
   };
 }
@@ -693,7 +722,9 @@ export async function renderGuestDocumentPdf(
       const balanceAmount =
         data.statusTone === "cancelled"
           ? 0
-          : Math.max(0, totalAmount - advanceAmount);
+          : data.remainingBalance !== undefined
+            ? data.remainingBalance
+            : Math.max(0, totalAmount - advanceAmount);
 
       // Build concise GST & rate breakdown summary line
       let gstSummaryLine = "";
@@ -709,8 +740,12 @@ export async function renderGuestDocumentPdf(
           }
         }
         parts.push(`Subtotal: ${formatInr(pricing.subtotal)}`);
-        parts.push(`GST (${pricing.gstPercent}%): ${formatInr(pricing.gstAmount)}`);
-        parts.push(`Total Incl. GST: ${formatInr(pricing.total)}`);
+        parts.push(
+          pricing.gstPercent > 0
+            ? `GST (${pricing.gstPercent}%): ${formatInr(pricing.gstAmount)}`
+            : `GST: ₹0 (Not applied)`
+        );
+        parts.push(`Grand Total: ${formatInr(pricing.total)}`);
         gstSummaryLine = parts.join("   ·   ");
       } else if (tariff) {
         gstSummaryLine = `Saved Quote (${tariff.mealPlanLabel}, pre-GST record): ${formatInr(tariff.estimatedTotal)}`;
@@ -728,20 +763,28 @@ export async function renderGuestDocumentPdf(
           .roundedRect(marginX, py, contentWidth, cardH, 7)
           .fillAndStroke(COLORS.surface, COLORS.goldBorder);
         const thirdW = contentWidth / 3;
+        const payStatusUpper = (data.paymentStatusLabel || "Unpaid").toUpperCase();
         const paymentColumns = [
           {
             title: "TOTAL AMOUNT",
             value: formatInr(totalAmount),
-            sub: pricing ? `Incl. ${pricing.gstPercent}% GST` : "Saved quote",
+            sub: pricing
+              ? pricing.gstPercent > 0
+                ? `Incl. ${pricing.gstPercent}% GST`
+                : "GST Not Applied (₹0)"
+              : "Saved quote",
             color: COLORS.ink,
             subColor: COLORS.muted,
           },
           {
             title: "ADVANCE PAID",
             value: formatInr(advanceAmount),
-            sub: "(PAID)",
+            sub:
+              advanceAmount > 0
+                ? `(${payStatusUpper})`
+                : "(UNPAID)",
             color: COLORS.ink,
-            subColor: COLORS.greenText,
+            subColor: advanceAmount > 0 ? COLORS.greenText : COLORS.muted,
           },
           {
             title:
@@ -752,11 +795,24 @@ export async function renderGuestDocumentPdf(
               data.statusTone === "cancelled"
                 ? formatInr(0)
                 : formatInr(balanceAmount),
-            sub: data.statusTone === "cancelled" ? "(CANCELLED)" : "(BALANCE)",
+            sub:
+              data.statusTone === "cancelled"
+                ? "(CANCELLED)"
+                : balanceAmount === 0 && advanceAmount > 0
+                  ? "(PAID IN FULL)"
+                  : "(BALANCE DUE)",
             color:
-              data.statusTone === "cancelled" ? COLORS.muted : COLORS.orange,
+              data.statusTone === "cancelled"
+                ? COLORS.muted
+                : balanceAmount === 0 && advanceAmount > 0
+                  ? COLORS.greenText
+                  : COLORS.orange,
             subColor:
-              data.statusTone === "cancelled" ? COLORS.muted : COLORS.redText,
+              data.statusTone === "cancelled"
+                ? COLORS.muted
+                : balanceAmount === 0 && advanceAmount > 0
+                  ? COLORS.greenText
+                  : COLORS.redText,
           },
         ];
 

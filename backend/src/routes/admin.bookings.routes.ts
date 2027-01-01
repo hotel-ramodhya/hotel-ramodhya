@@ -16,7 +16,14 @@ import {
   assertRoomCapacityAvailable,
   lockRoomTypesInOrder,
 } from "../services/availability.service.js";
-import { calculateStayPricing } from "../services/pricing.service.js";
+import {
+  calculateRemainingBalance,
+  calculateStayPricing,
+  derivePaymentStatus,
+  fromPaise,
+  HOTEL_TAX_CONFIG,
+  toPaise,
+} from "../services/pricing.service.js";
 import {
   buildBookingPdfData,
   renderGuestDocumentPdf,
@@ -46,6 +53,11 @@ import {
 const router = Router();
 
 router.use(requireAdminAuth, requireCsrfProtection);
+
+const optionalNonNegativeAmount = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  return val;
+}, z.coerce.number({ invalid_type_error: "Amount must be a valid number." }).finite("Amount must be a valid number.").min(0, "Amount cannot be negative.").max(10000000, "Amount exceeds maximum allowed limit.").optional());
 
 const createBookingSchema = z.object({
   guestName: z.string().trim().min(1, "Guest name is required.").max(120),
@@ -88,6 +100,15 @@ const createBookingSchema = z.object({
     .optional()
     .transform((val) => val || "Direct"),
   internalNotes: z.string().trim().max(2000).optional().default(""),
+  customRoomPrice: optionalNonNegativeAmount,
+  applyGst: z.boolean().optional().default(true),
+  advancePaid: optionalNonNegativeAmount,
+  idempotencyKey: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((val) => val || undefined),
 });
 
 const updateBookingSchema = z.object({
@@ -117,6 +138,29 @@ const updateBookingSchema = z.object({
     .max(80, "Booking source must be 80 characters or fewer.")
     .optional(),
   internalNotes: z.string().trim().max(2000).optional().default(""),
+  customRoomPrice: optionalNonNegativeAmount,
+  applyGst: z.boolean().optional(),
+});
+
+const recordPaymentSchema = z.object({
+  amount: z.coerce
+    .number({ invalid_type_error: "Payment amount must be a valid number." })
+    .finite("Payment amount must be a valid number.")
+    .positive("Payment amount must be greater than ₹0.")
+    .max(10000000, "Payment amount exceeds maximum allowed limit."),
+  method: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .transform((val) => val || "Direct"),
+  note: z.string().trim().max(300).optional().default(""),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((val) => val || undefined),
 });
 
 function escapeRegex(value: string): string {
@@ -225,6 +269,19 @@ router.get(
     const checkIn = String(req.query.checkIn || "").trim();
     const checkOut = String(req.query.checkOut || "").trim();
     const quantity = Math.max(1, Math.min(50, Number(req.query.quantity || 1) || 1));
+    const applyGst =
+      req.query.applyGst === undefined
+        ? true
+        : String(req.query.applyGst) !== "false" && String(req.query.applyGst) !== "0";
+    const rawCustomPrice =
+      req.query.customRoomPrice !== undefined && req.query.customRoomPrice !== ""
+        ? Number(req.query.customRoomPrice)
+        : undefined;
+    const customRoomPrice =
+      rawCustomPrice !== undefined && Number.isFinite(rawCustomPrice) && rawCustomPrice >= 0
+        ? rawCustomPrice
+        : undefined;
+    const gstRate = applyGst ? HOTEL_TAX_CONFIG.gstRate : 0;
 
     if (!mongoose.isValidObjectId(roomTypeId)) {
       throw new BadRequestError("Please select a valid room type.");
@@ -251,14 +308,22 @@ router.get(
         );
       }
       const applicable = isTariffApplicableForDates(tariff, checkIn, checkOut);
+      const pricingMode = tariff.pricingMode || "package";
       const pricing = calculateStayPricing({
-        roomNightlyRate: roomType.displayedRate,
-        tariffNightlyRate: tariff.nightlyRate,
-        tariffPricingMode: tariff.pricingMode || "package",
+        roomNightlyRate:
+          pricingMode === "addon" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : roomType.displayedRate,
+        tariffNightlyRate:
+          pricingMode === "package" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : tariff.nightlyRate,
+        tariffPricingMode: pricingMode,
         nights,
         rooms: quantity,
         planCode: tariff.mealPlanCode,
         planLabel: tariff.label,
+        gstRate,
       });
       res.json({
         pricing: serializePricingSnapshot(pricing),
@@ -277,14 +342,22 @@ router.get(
         (!enquiry.roomTypeId ||
           enquiry.roomTypeId.toString() === roomType._id.toString())
       ) {
+        const pricingMode = enquiry.tariffSnapshot.pricingMode || "package";
         const pricing = calculateStayPricing({
-          roomNightlyRate: roomType.displayedRate,
-          tariffNightlyRate: enquiry.tariffSnapshot.nightlyRate,
-          tariffPricingMode: enquiry.tariffSnapshot.pricingMode || "package",
+          roomNightlyRate:
+            pricingMode === "addon" && customRoomPrice !== undefined
+              ? customRoomPrice
+              : roomType.displayedRate,
+          tariffNightlyRate:
+            pricingMode === "package" && customRoomPrice !== undefined
+              ? customRoomPrice
+              : enquiry.tariffSnapshot.nightlyRate,
+          tariffPricingMode: pricingMode,
           nights,
           rooms: quantity,
           planCode: enquiry.tariffSnapshot.mealPlanCode,
           planLabel: enquiry.tariffSnapshot.mealPlanLabel,
+          gstRate,
         });
         res.json({
           pricing: serializePricingSnapshot(pricing),
@@ -295,11 +368,13 @@ router.get(
     }
 
     const pricing = calculateStayPricing({
-      roomNightlyRate: roomType.displayedRate,
+      roomNightlyRate:
+        customRoomPrice !== undefined ? customRoomPrice : roomType.displayedRate,
       nights,
       rooms: quantity,
       planCode: "EP",
       planLabel: "Room Only (EP)",
+      gstRate,
     });
     res.json({
       pricing: serializePricingSnapshot(pricing),
@@ -388,7 +463,31 @@ router.post(
       .lean();
     const checkOutTime = settingsDoc?.checkOutTime || "10:00 AM";
 
+    if (parsed.idempotencyKey) {
+      const duplicate = await Booking.findOne({
+        createIdempotencyKey: parsed.idempotencyKey,
+      });
+      if (duplicate) {
+        res.status(200).json({ booking: serializeBooking(duplicate, checkOutTime) });
+        return;
+      }
+    }
+
+    const gstRate = parsed.applyGst ? HOTEL_TAX_CONFIG.gstRate : 0;
+    const customRoomPrice =
+      parsed.customRoomPrice !== undefined
+        ? fromPaise(toPaise(parsed.customRoomPrice))
+        : undefined;
+    const advancePaid = fromPaise(toPaise(parsed.advancePaid ?? 0));
+
     const created = await runWithTransaction(async (session) => {
+      if (parsed.idempotencyKey) {
+        const existingByKey = await Booking.findOne({
+          createIdempotencyKey: parsed.idempotencyKey,
+        }).session(session);
+        if (existingByKey) return existingByKey;
+      }
+
       const lockedRooms = await lockRoomTypesInOrder(
         [parsed.roomTypeId],
         session
@@ -425,30 +524,62 @@ router.post(
             "Selected tariff plan is inactive or does not cover the full stay dates."
           );
         }
+        const pricingMode = tariff.pricingMode || "package";
+        const effectiveRoomRate =
+          pricingMode === "addon" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : roomType.displayedRate;
+        const effectiveTariffRate =
+          pricingMode === "package" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : tariff.nightlyRate;
+
         pricingSnapshot = calculateStayPricing({
-          roomNightlyRate: roomType.displayedRate,
-          tariffNightlyRate: tariff.nightlyRate,
-          tariffPricingMode: tariff.pricingMode || "package",
+          roomNightlyRate: effectiveRoomRate,
+          tariffNightlyRate: effectiveTariffRate,
+          tariffPricingMode: pricingMode,
           nights,
           rooms: parsed.quantity,
           planCode: tariff.mealPlanCode,
           planLabel: tariff.label,
+          gstRate,
         });
         tariffSnapshot = buildTariffSnapshot(
-          tariff,
+          {
+            ...tariff.toObject(),
+            nightlyRate: effectiveTariffRate,
+          },
           nights,
           parsed.quantity,
           pricingSnapshot
         );
       } else {
+        const effectiveRoomRate =
+          customRoomPrice !== undefined ? customRoomPrice : roomType.displayedRate;
         pricingSnapshot = calculateStayPricing({
-          roomNightlyRate: roomType.displayedRate,
+          roomNightlyRate: effectiveRoomRate,
           nights,
           rooms: parsed.quantity,
           planCode: "EP",
           planLabel: "Room Only (EP)",
+          gstRate,
         });
       }
+
+      if (toPaise(advancePaid) > toPaise(pricingSnapshot.total)) {
+        throw new BadRequestError(
+          `Advance payment cannot exceed the grand total (${pricingSnapshot.total}).`
+        );
+      }
+
+      const remainingBalance = calculateRemainingBalance(
+        pricingSnapshot.total,
+        advancePaid
+      );
+      const paymentStatus = derivePaymentStatus(
+        pricingSnapshot.total,
+        advancePaid
+      );
 
       const reference = await nextReferenceNumber(
         "booking",
@@ -461,12 +592,34 @@ router.post(
         [
           {
             reference,
+            ...(parsed.idempotencyKey
+              ? { createIdempotencyKey: parsed.idempotencyKey }
+              : {}),
             guestName: parsed.guestName,
             phone: parsed.phone,
             email: parsed.email,
             roomTypeId: roomType._id,
             tariffSnapshot,
             pricingSnapshot,
+            ...(customRoomPrice !== undefined
+              ? { customPrice: customRoomPrice }
+              : {}),
+            applyGst: parsed.applyGst,
+            advancePaid,
+            remainingBalance,
+            paymentStatus,
+            payments:
+              advancePaid > 0
+                ? [
+                    {
+                      amount: advancePaid,
+                      method: "Advance",
+                      note: "Initial advance payment",
+                      idempotencyKey: "initial-advance",
+                      recordedAt: new Date(),
+                    },
+                  ]
+                : [],
             checkIn: parsed.checkIn,
             checkOut: parsed.checkOut,
             quantity: parsed.quantity,
@@ -483,6 +636,77 @@ router.post(
     });
 
     res.status(201).json({ booking: serializeBooking(created, checkOutTime) });
+  })
+);
+
+router.post(
+  "/:id/payments",
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      throw new NotFoundError("Booking not found.");
+    }
+    const parsed = recordPaymentSchema.parse(req.body);
+    const amount = fromPaise(toPaise(parsed.amount));
+    if (amount <= 0) {
+      throw new BadRequestError("Payment amount must be greater than ₹0.");
+    }
+
+    const now = new Date();
+    const settingsDoc = await SiteSettings.findOne({ key: "primary" })
+      .select("checkOutTime")
+      .lean();
+    const checkOutTime = settingsDoc?.checkOutTime || "10:00 AM";
+
+    const updated = await runWithTransaction(async (session) => {
+      const existing = await Booking.findById(id).session(session);
+      if (!existing) {
+        throw new NotFoundError("Booking not found.");
+      }
+      if (existing.status === "cancelled") {
+        throw new ConflictError("Cannot record payment on a cancelled booking.");
+      }
+      if (
+        parsed.idempotencyKey &&
+        existing.payments?.some((p) => p.idempotencyKey === parsed.idempotencyKey)
+      ) {
+        return existing;
+      }
+
+      const grandTotal =
+        existing.pricingSnapshot?.total ??
+        existing.tariffSnapshot?.estimatedTotal ??
+        0;
+      const currentPaid = fromPaise(toPaise(existing.advancePaid ?? 0));
+      const remaining = calculateRemainingBalance(grandTotal, currentPaid);
+
+      if (toPaise(amount) > toPaise(remaining)) {
+        throw new BadRequestError(
+          `Payment cannot exceed the remaining balance (₹${remaining}).`
+        );
+      }
+
+      const nextPaid = fromPaise(toPaise(currentPaid) + toPaise(amount));
+      const nextRemaining = calculateRemainingBalance(grandTotal, nextPaid);
+      const nextStatus = derivePaymentStatus(grandTotal, nextPaid);
+
+      existing.advancePaid = nextPaid;
+      existing.remainingBalance = nextRemaining;
+      existing.paymentStatus = nextStatus;
+      existing.payments.push({
+        _id: new mongoose.Types.ObjectId(),
+        amount,
+        method: parsed.method,
+        note: parsed.note,
+        ...(parsed.idempotencyKey ? { idempotencyKey: parsed.idempotencyKey } : {}),
+        recordedAt: now,
+      });
+
+      await existing.save({ session });
+      return existing;
+    });
+
+    res.json({ booking: serializeBooking(updated, checkOutTime, now) });
   })
 );
 
@@ -558,6 +782,25 @@ router.patch(
         existing.checkIn !== parsed.checkIn ||
         existing.checkOut !== parsed.checkOut;
       const quantityChanged = existing.quantity !== parsed.quantity;
+      const applyGst =
+        parsed.applyGst !== undefined
+          ? parsed.applyGst
+          : existing.applyGst !== undefined
+            ? existing.applyGst
+            : existing.pricingSnapshot
+              ? existing.pricingSnapshot.gstRate > 0
+              : true;
+      const gstChanged =
+        parsed.applyGst !== undefined &&
+        parsed.applyGst !==
+          (existing.applyGst ?? (existing.pricingSnapshot ? existing.pricingSnapshot.gstRate > 0 : true));
+      const customPriceProvided = parsed.customRoomPrice !== undefined;
+      const customRoomPrice = customPriceProvided
+        ? fromPaise(toPaise(parsed.customRoomPrice!))
+        : existing.customPrice;
+      const priceChanged =
+        customPriceProvided && customRoomPrice !== existing.customPrice;
+      const gstRate = applyGst ? HOTEL_TAX_CONFIG.gstRate : 0;
 
       if (parsed.tariffId) {
         if (!mongoose.isValidObjectId(parsed.tariffId)) {
@@ -577,23 +820,40 @@ router.patch(
             "Selected tariff plan is inactive or does not cover the updated stay dates."
           );
         }
+        const pricingMode = tariff.pricingMode || "package";
+        const effectiveRoomRate =
+          pricingMode === "addon" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : targetRoom.displayedRate;
+        const effectiveTariffRate =
+          pricingMode === "package" && customRoomPrice !== undefined
+            ? customRoomPrice
+            : tariff.nightlyRate;
+
         const pricingSnapshot = calculateStayPricing({
-          roomNightlyRate: targetRoom.displayedRate,
-          tariffNightlyRate: tariff.nightlyRate,
-          tariffPricingMode: tariff.pricingMode || "package",
+          roomNightlyRate: effectiveRoomRate,
+          tariffNightlyRate: effectiveTariffRate,
+          tariffPricingMode: pricingMode,
           nights,
           rooms: parsed.quantity,
           planCode: tariff.mealPlanCode,
           planLabel: tariff.label,
+          gstRate,
         });
         existing.tariffSnapshot = buildTariffSnapshot(
-          tariff,
+          { ...tariff.toObject(), nightlyRate: effectiveTariffRate },
           nights,
           parsed.quantity,
           pricingSnapshot
         );
         existing.pricingSnapshot = pricingSnapshot;
-      } else if (datesChanged || quantityChanged || roomChanged) {
+      } else if (
+        datesChanged ||
+        quantityChanged ||
+        roomChanged ||
+        gstChanged ||
+        priceChanged
+      ) {
         if (existing.tariffSnapshot && !roomChanged) {
           if (datesChanged && existing.tariffSnapshot.tariffId) {
             const linkedTariff = await RoomTariff.findById(
@@ -613,16 +873,26 @@ router.patch(
             }
           }
 
-          if (existing.pricingSnapshot) {
+          if (existing.pricingSnapshot || gstChanged || priceChanged) {
+            const pricingMode = existing.tariffSnapshot.pricingMode || "package";
+            const effectiveRoomRate =
+              pricingMode === "addon" && customRoomPrice !== undefined
+                ? customRoomPrice
+                : targetRoom.displayedRate;
+            const effectiveTariffRate =
+              pricingMode === "package" && customRoomPrice !== undefined
+                ? customRoomPrice
+                : existing.tariffSnapshot.nightlyRate;
+
             const pricingSnapshot = calculateStayPricing({
-              roomNightlyRate: targetRoom.displayedRate,
-              tariffNightlyRate: existing.tariffSnapshot.nightlyRate,
-              tariffPricingMode:
-                existing.tariffSnapshot.pricingMode || "package",
+              roomNightlyRate: effectiveRoomRate,
+              tariffNightlyRate: effectiveTariffRate,
+              tariffPricingMode: pricingMode,
               nights,
               rooms: parsed.quantity,
               planCode: existing.tariffSnapshot.mealPlanCode,
               planLabel: existing.tariffSnapshot.mealPlanLabel,
+              gstRate,
             });
             existing.pricingSnapshot = pricingSnapshot;
             existing.tariffSnapshot = {
@@ -630,8 +900,8 @@ router.patch(
               mealPlanCode: existing.tariffSnapshot.mealPlanCode,
               mealPlanLabel: existing.tariffSnapshot.mealPlanLabel,
               inclusions: [...(existing.tariffSnapshot.inclusions || [])],
-              nightlyRate: existing.tariffSnapshot.nightlyRate,
-              pricingMode: existing.tariffSnapshot.pricingMode || "package",
+              nightlyRate: effectiveTariffRate,
+              pricingMode,
               nights,
               estimatedTotal: pricingSnapshot.total,
               subtotal: pricingSnapshot.subtotal,
@@ -658,23 +928,53 @@ router.patch(
         } else if (roomChanged) {
           existing.tariffSnapshot = undefined;
           existing.pricingSnapshot = calculateStayPricing({
-            roomNightlyRate: targetRoom.displayedRate,
+            roomNightlyRate:
+              customRoomPrice !== undefined
+                ? customRoomPrice
+                : targetRoom.displayedRate,
             nights,
             rooms: parsed.quantity,
             planCode: "EP",
             planLabel: "Room Only (EP)",
+            gstRate,
           });
         } else if (existing.pricingSnapshot) {
+          const baseRate =
+            customRoomPrice !== undefined
+              ? customRoomPrice
+              : existing.pricingSnapshot.perNightRoomCharge;
           existing.pricingSnapshot = calculateStayPricing({
-            roomNightlyRate: existing.pricingSnapshot.perNightRoomCharge,
+            roomNightlyRate: baseRate,
             nights,
             rooms: parsed.quantity,
             planCode: existing.pricingSnapshot.planCode || "EP",
             planLabel: existing.pricingSnapshot.planLabel || "Room Only (EP)",
+            gstRate,
           });
         }
       }
 
+      const updatedTotal =
+        existing.pricingSnapshot?.total ??
+        existing.tariffSnapshot?.estimatedTotal ??
+        0;
+      const existingPaid = fromPaise(toPaise(existing.advancePaid ?? 0));
+      if (toPaise(existingPaid) > toPaise(updatedTotal)) {
+        throw new BadRequestError(
+          `Updated grand total (₹${updatedTotal}) cannot be less than advance already paid (₹${existingPaid}).`
+        );
+      }
+
+      existing.applyGst = applyGst;
+      if (customRoomPrice !== undefined) {
+        existing.customPrice = customRoomPrice;
+      }
+      existing.advancePaid = existingPaid;
+      existing.remainingBalance = calculateRemainingBalance(
+        updatedTotal,
+        existingPaid
+      );
+      existing.paymentStatus = derivePaymentStatus(updatedTotal, existingPaid);
       existing.roomTypeId = targetRoom._id;
       existing.checkIn = parsed.checkIn;
       existing.checkOut = parsed.checkOut;

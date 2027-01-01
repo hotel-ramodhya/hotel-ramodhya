@@ -1,25 +1,34 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAdminStore } from "@/components/AdminStoreProvider";
 import { CloseIcon, DownloadIcon } from "@/components/Icons";
 import { PricingBreakdownCard } from "@/components/PricingBreakdownCard";
-import { BookingStatusBadge } from "@/components/StatusBadge";
+import {
+  BookingStatusBadge,
+  PaymentStatusBadge,
+} from "@/components/StatusBadge";
 import { adminApi } from "@/lib/api-client";
 import {
   addDays,
   calculateNights,
+  calculateRemainingBalance,
+  calculateStayPricingLocal,
+  derivePaymentStatus,
   formatBookingSource,
   formatCurrencyINR,
   formatDisplayDate,
+  fromPaise,
   isTariffApplicableForDates,
+  toPaise,
 } from "@/lib/dates";
 import type {
   Booking,
   BookingSource,
   Enquiry,
-  PricingBreakdown,
   RoomAvailabilitySummary,
+  RoomType,
+  TariffSnapshot,
 } from "@/lib/types";
 
 export interface BookingCreateDefaults {
@@ -35,6 +44,35 @@ interface BookingFormModalProps {
   onClose: () => void;
   defaults?: BookingCreateDefaults;
   onCreated?: (booking: Booking) => void;
+}
+
+function createRequestKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function resolveDefaultRoomRate(params: {
+  room?: RoomType;
+  tariffId: string;
+  quotedSnapshot?: TariffSnapshot;
+}): number {
+  const { room, tariffId, quotedSnapshot } = params;
+  if (tariffId) {
+    const match = room?.tariffs?.find((t) => t.id === tariffId);
+    if (match) {
+      return match.pricingMode === "addon"
+        ? room?.displayedRate ?? 0
+        : match.nightlyRate;
+    }
+  }
+  if (quotedSnapshot) {
+    return quotedSnapshot.pricingMode === "addon"
+      ? room?.displayedRate ?? 0
+      : quotedSnapshot.nightlyRate;
+  }
+  return room?.displayedRate ?? 0;
 }
 
 export function BookingFormModal({
@@ -65,10 +103,13 @@ export function BookingFormModal({
   const [children, setChildren] = useState(0);
   const [source, setSource] = useState<BookingSource>("");
   const [internalNotes, setInternalNotes] = useState("");
+
+  const [roomPriceInput, setRoomPriceInput] = useState("");
+  const [applyGst, setApplyGst] = useState(true);
+  const [advancePaidInput, setAdvancePaidInput] = useState("0");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
+
   const [liveAvail, setLiveAvail] = useState<RoomAvailabilitySummary | null>(
-    null
-  );
-  const [quotePricing, setQuotePricing] = useState<PricingBreakdown | null>(
     null
   );
   const [checkingAvail, setCheckingAvail] = useState(false);
@@ -77,20 +118,38 @@ export function BookingFormModal({
 
   useEffect(() => {
     if (!open) return;
+    setIdempotencyKey(createRequestKey());
+
     if (defaults?.fromEnquiry) {
       const enq = defaults.fromEnquiry;
-      const initialRoom = enq.roomTypeId || rooms[0]?.id || "";
+      const initialRoomId = enq.roomTypeId || rooms[0]?.id || "";
+      const initialRoom = rooms.find((r) => r.id === initialRoomId);
+      const snapshot =
+        enq.tariffSnapshot &&
+        (!enq.roomTypeId || enq.roomTypeId === initialRoomId)
+          ? enq.tariffSnapshot
+          : undefined;
+      const defaultRate = resolveDefaultRoomRate({
+        room: initialRoom,
+        tariffId: "",
+        quotedSnapshot: snapshot,
+      });
+
       setGuestName(enq.guestName);
       setPhone(enq.phone);
       setEmail(enq.email);
-      setRoomTypeId(initialRoom);
-      // Empty tariffId preserves the enquiry's quoted tariffSnapshot unless changed by staff
+      setRoomTypeId(initialRoomId);
       setTariffId("");
       setCheckIn(enq.checkIn);
       setCheckOut(enq.checkOut);
       setQuantity(1);
       setAdults(enq.adults);
       setChildren(enq.children);
+      setRoomPriceInput(String(defaultRate));
+      setApplyGst(
+        enq.pricingSnapshot ? enq.pricingSnapshot.gstRate > 0 : true
+      );
+      setAdvancePaidInput("0");
       setInternalNotes(
         enq.specialRequests ? `Guest request: ${enq.specialRequests}` : ""
       );
@@ -109,6 +168,10 @@ export function BookingFormModal({
         validTariffs.find((t) => t.isDefault) ||
         validTariffs.find((t) => t.mealPlanCode === "EP") ||
         validTariffs[0];
+      const defaultRate = resolveDefaultRoomRate({
+        room: initialRoom,
+        tariffId: defaultTariff?.id || "",
+      });
 
       setGuestName("");
       setPhone("");
@@ -120,6 +183,9 @@ export function BookingFormModal({
       setQuantity(1);
       setAdults(2);
       setChildren(0);
+      setRoomPriceInput(String(defaultRate));
+      setApplyGst(true);
+      setAdvancePaidInput("0");
       setSource(defaults?.source || "");
       setInternalNotes("");
     }
@@ -129,43 +195,29 @@ export function BookingFormModal({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, submitting, onClose]);
 
   useEffect(() => {
     if (!open || !roomTypeId || !checkIn || !checkOut || checkOut <= checkIn) {
       setLiveAvail(null);
-      setQuotePricing(null);
       return;
     }
     let active = true;
     setCheckingAvail(true);
-    Promise.all([
-      adminApi.getAvailability(checkIn, checkOut),
-      adminApi.getBookingQuote({
-        roomTypeId,
-        tariffId: tariffId || undefined,
-        enquiryId: initialEnquiry?.id,
-        checkIn,
-        checkOut,
-        quantity,
-      }),
-    ])
-      .then(([availRes, quoteRes]) => {
+    adminApi
+      .getAvailability(checkIn, checkOut)
+      .then((availRes) => {
         if (!active) return;
         const match =
           availRes.rooms.find((item) => item.room.id === roomTypeId) || null;
         setLiveAvail(match);
-        setQuotePricing(quoteRes.pricing);
       })
       .catch(() => {
-        if (active) {
-          setLiveAvail(null);
-          setQuotePricing(null);
-        }
+        if (active) setLiveAvail(null);
       })
       .finally(() => {
         if (active) setCheckingAvail(false);
@@ -174,40 +226,144 @@ export function BookingFormModal({
     return () => {
       active = false;
     };
-  }, [open, roomTypeId, tariffId, checkIn, checkOut, quantity, initialEnquiry?.id]);
+  }, [open, roomTypeId, checkIn, checkOut]);
+
+  const selectedRoom = rooms.find((r) => r.id === roomTypeId);
+  const validRoomTariffs = useMemo(
+    () =>
+      (selectedRoom?.tariffs || []).filter((t) =>
+        isTariffApplicableForDates(t, checkIn, checkOut, today)
+      ),
+    [selectedRoom, checkIn, checkOut, today]
+  );
+
+  const quotedSnapshot =
+    initialEnquiry?.tariffSnapshot &&
+    (!initialEnquiry.roomTypeId || initialEnquiry.roomTypeId === roomTypeId)
+      ? initialEnquiry.tariffSnapshot
+      : undefined;
 
   // Clear invalid/expired tariff selection if dates change
   useEffect(() => {
     if (!open || !tariffId) return;
-    const room = rooms.find((r) => r.id === roomTypeId);
-    const valid = (room?.tariffs || []).filter((t) =>
-      isTariffApplicableForDates(t, checkIn, checkOut, today)
-    );
-    if (!valid.some((t) => t.id === tariffId)) {
-      if (initialEnquiry && roomTypeId === initialEnquiry.roomTypeId) {
-        setTariffId("");
-      } else {
+    if (!validRoomTariffs.some((t) => t.id === tariffId)) {
+      let nextTariffId = "";
+      if (!(initialEnquiry && roomTypeId === initialEnquiry.roomTypeId)) {
         const fallback =
-          valid.find((t) => t.isDefault) ||
-          valid.find((t) => t.mealPlanCode === "EP") ||
-          valid[0];
-        setTariffId(fallback?.id || "");
+          validRoomTariffs.find((t) => t.isDefault) ||
+          validRoomTariffs.find((t) => t.mealPlanCode === "EP") ||
+          validRoomTariffs[0];
+        nextTariffId = fallback?.id || "";
       }
+      setTariffId(nextTariffId);
+      setRoomPriceInput(
+        String(
+          resolveDefaultRoomRate({
+            room: selectedRoom,
+            tariffId: nextTariffId,
+            quotedSnapshot,
+          })
+        )
+      );
     }
-  }, [open, roomTypeId, tariffId, checkIn, checkOut, rooms, today, initialEnquiry]);
+  }, [
+    open,
+    roomTypeId,
+    tariffId,
+    validRoomTariffs,
+    selectedRoom,
+    quotedSnapshot,
+    initialEnquiry,
+  ]);
+
+  const nights = Math.max(1, calculateNights(checkIn, checkOut));
+  const selectedTariff = tariffId
+    ? selectedRoom?.tariffs?.find((t) => t.id === tariffId)
+    : undefined;
+
+  const defaultRate = resolveDefaultRoomRate({
+    room: selectedRoom,
+    tariffId,
+    quotedSnapshot,
+  });
+
+  const rawPrice = Number(roomPriceInput);
+  const hasValidRoomPrice =
+    roomPriceInput.trim() !== "" && Number.isFinite(rawPrice) && rawPrice >= 0;
+  const effectiveRoomPrice = hasValidRoomPrice ? fromPaise(toPaise(rawPrice)) : 0;
+
+  const livePricing = useMemo(() => {
+    if (!selectedRoom) return null;
+    if (selectedTariff) {
+      const mode = selectedTariff.pricingMode || "package";
+      return calculateStayPricingLocal({
+        roomNightlyRate:
+          mode === "addon" ? effectiveRoomPrice : selectedRoom.displayedRate,
+        tariffNightlyRate:
+          mode === "package" ? effectiveRoomPrice : selectedTariff.nightlyRate,
+        tariffPricingMode: mode,
+        nights,
+        rooms: quantity,
+        applyGst,
+        planCode: selectedTariff.mealPlanCode,
+        planLabel: selectedTariff.label,
+      });
+    }
+    if (quotedSnapshot) {
+      const mode = quotedSnapshot.pricingMode || "package";
+      return calculateStayPricingLocal({
+        roomNightlyRate:
+          mode === "addon" ? effectiveRoomPrice : selectedRoom.displayedRate,
+        tariffNightlyRate:
+          mode === "package" ? effectiveRoomPrice : quotedSnapshot.nightlyRate,
+        tariffPricingMode: mode,
+        nights,
+        rooms: quantity,
+        applyGst,
+        planCode: quotedSnapshot.mealPlanCode,
+        planLabel: quotedSnapshot.mealPlanLabel,
+      });
+    }
+    return calculateStayPricingLocal({
+      roomNightlyRate: effectiveRoomPrice,
+      nights,
+      rooms: quantity,
+      applyGst,
+      planCode: "EP",
+      planLabel: "Room Only (EP)",
+    });
+  }, [
+    selectedRoom,
+    selectedTariff,
+    quotedSnapshot,
+    effectiveRoomPrice,
+    nights,
+    quantity,
+    applyGst,
+  ]);
 
   if (!open) return null;
 
-  const selectedRoom = rooms.find((r) => r.id === roomTypeId);
-  const validRoomTariffs = (selectedRoom?.tariffs || []).filter((t) =>
-    isTariffApplicableForDates(t, checkIn, checkOut, today)
+  const rawAdvance =
+    advancePaidInput.trim() === "" ? 0 : Number(advancePaidInput);
+  const advanceIsNegative = Number.isFinite(rawAdvance) && rawAdvance < 0;
+  const advanceIsValidNumber =
+    advancePaidInput.trim() === "" ||
+    (Number.isFinite(rawAdvance) && rawAdvance >= 0);
+  const parsedAdvance = advanceIsValidNumber
+    ? fromPaise(toPaise(rawAdvance))
+    : 0;
+  const grandTotal = livePricing?.total ?? 0;
+  const advanceExceedsTotal =
+    livePricing !== null && toPaise(parsedAdvance) > toPaise(grandTotal);
+  const safeAdvanceForSummary = Math.min(parsedAdvance, grandTotal);
+  const remainingBalance = calculateRemainingBalance(
+    grandTotal,
+    safeAdvanceForSummary
   );
-  const quotedSnapshot =
-    initialEnquiry?.tariffSnapshot &&
-      (!initialEnquiry.roomTypeId || initialEnquiry.roomTypeId === roomTypeId)
-      ? initialEnquiry.tariffSnapshot
-      : undefined;
-  const nights = calculateNights(checkIn, checkOut);
+  const paymentStatus = derivePaymentStatus(grandTotal, safeAdvanceForSummary);
+  const isCustomPriceModified =
+    hasValidRoomPrice && toPaise(effectiveRoomPrice) !== toPaise(defaultRate);
 
   const handleCheckInChange = (nextCheckIn: string) => {
     setCheckIn(nextCheckIn);
@@ -239,6 +395,20 @@ export function BookingFormModal({
       setError("Please select a room type.");
       return;
     }
+    if (!hasValidRoomPrice) {
+      setError("Please enter a valid room price (₹0 or more).");
+      return;
+    }
+    if (!advanceIsValidNumber || advanceIsNegative) {
+      setError("Advance payment cannot be negative.");
+      return;
+    }
+    if (advanceExceedsTotal) {
+      setError(
+        `Advance payment cannot exceed the grand total (${formatCurrencyINR(grandTotal)}).`
+      );
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -256,6 +426,10 @@ export function BookingFormModal({
           adults,
           children,
           internalNotes: internalNotes.trim(),
+          customRoomPrice: effectiveRoomPrice,
+          applyGst,
+          advancePaid: parsedAdvance,
+          idempotencyKey,
         });
         created = res.booking;
         await notifyEnquiriesChanged();
@@ -274,6 +448,10 @@ export function BookingFormModal({
           children,
           ...(trimmedSource ? { source: trimmedSource } : {}),
           internalNotes: internalNotes.trim(),
+          customRoomPrice: effectiveRoomPrice,
+          applyGst,
+          advancePaid: parsedAdvance,
+          idempotencyKey,
         });
         created = res.booking;
         notifyBookingsChanged();
@@ -455,10 +633,9 @@ export function BookingFormModal({
                 onChange={(e) => {
                   const nextRoomId = e.target.value;
                   setRoomTypeId(nextRoomId);
-                  if (initialEnquiry && nextRoomId === initialEnquiry.roomTypeId) {
-                    setTariffId("");
-                  } else {
-                    const nextRoom = rooms.find((r) => r.id === nextRoomId);
+                  const nextRoom = rooms.find((r) => r.id === nextRoomId);
+                  let nextTariffId = "";
+                  if (!(initialEnquiry && nextRoomId === initialEnquiry.roomTypeId)) {
                     const nextValid = (nextRoom?.tariffs || []).filter((t) =>
                       isTariffApplicableForDates(t, checkIn, checkOut, today)
                     );
@@ -466,8 +643,24 @@ export function BookingFormModal({
                       nextValid.find((t) => t.isDefault) ||
                       nextValid.find((t) => t.mealPlanCode === "EP") ||
                       nextValid[0];
-                    setTariffId(def?.id || "");
+                    nextTariffId = def?.id || "";
                   }
+                  setTariffId(nextTariffId);
+                  const nextQuoteSnap =
+                    initialEnquiry?.tariffSnapshot &&
+                    (!initialEnquiry.roomTypeId ||
+                      initialEnquiry.roomTypeId === nextRoomId)
+                      ? initialEnquiry.tariffSnapshot
+                      : undefined;
+                  setRoomPriceInput(
+                    String(
+                      resolveDefaultRoomRate({
+                        room: nextRoom,
+                        tariffId: nextTariffId,
+                        quotedSnapshot: nextQuoteSnap,
+                      })
+                    )
+                  );
                   if (error) setError(null);
                 }}
               >
@@ -500,49 +693,192 @@ export function BookingFormModal({
             </div>
           </div>
 
-          {quotedSnapshot || validRoomTariffs.length > 0 ? (
+          <div className="form-grid-2">
+            {quotedSnapshot || validRoomTariffs.length > 0 ? (
+              <div className="field">
+                <label htmlFor="bk-tariff" className="field__label">
+                  Meal Plan / Tariff
+                </label>
+                <select
+                  id="bk-tariff"
+                  className="select"
+                  value={tariffId}
+                  onChange={(e) => {
+                    const nextTariff = e.target.value;
+                    setTariffId(nextTariff);
+                    setRoomPriceInput(
+                      String(
+                        resolveDefaultRoomRate({
+                          room: selectedRoom,
+                          tariffId: nextTariff,
+                          quotedSnapshot,
+                        })
+                      )
+                    );
+                    if (error) setError(null);
+                  }}
+                >
+                  {quotedSnapshot ? (
+                    <option value="">
+                      Keep Enquiry Quote: {quotedSnapshot.mealPlanLabel} (
+                      {formatCurrencyINR(quotedSnapshot.nightlyRate)}/night)
+                    </option>
+                  ) : (
+                    <option value="">
+                      Room Only (EP) —{" "}
+                      {formatCurrencyINR(selectedRoom?.displayedRate ?? 0)}
+                      /night
+                    </option>
+                  )}
+                  {validRoomTariffs.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} —{" "}
+                      {formatCurrencyINR(
+                        t.pricing?.perNightTotal ?? t.nightlyRate
+                      )}
+                      /night (Incl. GST)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="bk-tariff-readonly" className="field__label">
+                  Meal Plan / Tariff
+                </label>
+                <input
+                  id="bk-tariff-readonly"
+                  type="text"
+                  className="input"
+                  value="Room Only (EP)"
+                  readOnly
+                />
+              </div>
+            )}
+
             <div className="field">
-              <label htmlFor="bk-tariff" className="field__label">
-                Meal Plan / Tariff
+              <label htmlFor="bk-room-price" className="field__label">
+                Room Price (₹ / night) *
               </label>
-              <select
-                id="bk-tariff"
-                className="select"
-                value={tariffId}
-                onChange={(e) => setTariffId(e.target.value)}
-              >
-                {quotedSnapshot ? (
-                  <option value="">
-                    Keep Enquiry Quote: {quotedSnapshot.mealPlanLabel} (
-                    {formatCurrencyINR(quotedSnapshot.nightlyRate)}/night)
-                  </option>
-                ) : (
-                  <option value="">
-                    Room Only (EP) —{" "}
-                    {formatCurrencyINR(selectedRoom?.displayedRate ?? 0)}/night
-                  </option>
-                )}
-                {validRoomTariffs.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label} —{" "}
-                    {formatCurrencyINR(t.pricing?.perNightTotal ?? t.nightlyRate)}
-                    /night (Incl. GST)
-                  </option>
-                ))}
-              </select>
+              <input
+                id="bk-room-price"
+                type="number"
+                min={0}
+                step="any"
+                className="input"
+                value={roomPriceInput}
+                onChange={(e) => {
+                  setRoomPriceInput(e.target.value);
+                  if (error) setError(null);
+                }}
+                required
+              />
+              {isCustomPriceModified ? (
+                <div className="cell-secondary" style={{ marginTop: 4 }}>
+                  Default rate: {formatCurrencyINR(defaultRate)}/night ·{" "}
+                  <button
+                    type="button"
+                    style={{
+                      border: 0,
+                      background: "none",
+                      padding: 0,
+                      color: "var(--accent)",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontSize: "inherit",
+                    }}
+                    onClick={() => setRoomPriceInput(String(defaultRate))}
+                  >
+                    Reset to default
+                  </button>
+                </div>
+              ) : (
+                <div className="cell-secondary" style={{ marginTop: 4 }}>
+                  Custom price applies to this booking only.
+                </div>
+              )}
             </div>
-          ) : null}
+          </div>
+
+          <div className="form-grid-2" style={{ alignItems: "start" }}>
+            <div className="field">
+              <label htmlFor="bk-advance-paid" className="field__label">
+                Advance Payment (₹)
+              </label>
+              <input
+                id="bk-advance-paid"
+                type="number"
+                min={0}
+                max={grandTotal > 0 ? grandTotal : undefined}
+                step="any"
+                placeholder="0"
+                className="input"
+                value={advancePaidInput}
+                onChange={(e) => {
+                  setAdvancePaidInput(e.target.value);
+                  if (error) setError(null);
+                }}
+              />
+              {advanceIsNegative ? (
+                <div
+                  className="cell-secondary"
+                  style={{ color: "#991b1b", marginTop: 4 }}
+                >
+                  Advance payment cannot be negative.
+                </div>
+              ) : advanceExceedsTotal ? (
+                <div
+                  className="cell-secondary"
+                  style={{ color: "#991b1b", marginTop: 4 }}
+                >
+                  Cannot exceed grand total ({formatCurrencyINR(grandTotal)}).
+                </div>
+              ) : null}
+            </div>
+
+            <div className="field" style={{ paddingTop: 22 }}>
+              <label
+                htmlFor="bk-apply-gst"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  color: "var(--ink-dark)",
+                  fontSize: "0.9rem",
+                }}
+              >
+                <input
+                  id="bk-apply-gst"
+                  type="checkbox"
+                  checked={applyGst}
+                  onChange={(e) => {
+                    setApplyGst(e.target.checked);
+                    if (error) setError(null);
+                  }}
+                />
+                <span>Apply GST</span>
+              </label>
+              <div className="cell-secondary" style={{ marginTop: 4 }}>
+                {applyGst
+                  ? "5% GST added to booking subtotal."
+                  : "GST set to ₹0 for this booking."}
+              </div>
+            </div>
+          </div>
 
           {checkingAvail ? (
             <div className="alert alert--info" role="status">
-              Checking current availability &amp; pricing...
+              Checking current availability...
             </div>
           ) : liveAvail ? (
             <div
-              className={`alert ${liveAvail.available >= quantity
-                ? "alert--info"
-                : "alert--warning"
-                }`}
+              className={`alert ${
+                liveAvail.available >= quantity
+                  ? "alert--info"
+                  : "alert--warning"
+              }`}
               role="status"
             >
               <strong>
@@ -554,10 +890,14 @@ export function BookingFormModal({
             </div>
           ) : null}
 
-          {quotePricing ? (
+          {livePricing ? (
             <PricingBreakdownCard
-              pricing={quotePricing}
-              title="Booking Price Breakdown"
+              pricing={livePricing}
+              title="Live Booking Summary"
+              advancePaid={safeAdvanceForSummary}
+              remainingBalance={remainingBalance}
+              paymentStatus={paymentStatus}
+              showPaymentSummary
             />
           ) : null}
 
@@ -628,7 +968,16 @@ export function BookingDetailModal({
   const [quantity, setQuantity] = useState(1);
   const [source, setSource] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
-  const [editQuote, setEditQuote] = useState<PricingBreakdown | null>(null);
+  const [editRoomPriceInput, setEditRoomPriceInput] = useState("");
+  const [editApplyGst, setEditApplyGst] = useState(true);
+
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const [paymentAmountInput, setPaymentAmountInput] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("Cash");
+  const [paymentNote, setPaymentNote] = useState("");
+  const [paymentKey, setPaymentKey] = useState("");
+  const [savingPayment, setSavingPayment] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -637,6 +986,14 @@ export function BookingDetailModal({
   useEffect(() => {
     setCurrentBooking(booking);
     if (!booking) return;
+    const room = rooms.find((r) => r.id === booking.roomTypeId);
+    const currentUnitPrice =
+      booking.customPrice ??
+      booking.pricingSnapshot?.perNightRoomCharge ??
+      booking.tariffSnapshot?.nightlyRate ??
+      room?.displayedRate ??
+      0;
+
     setMode(initialMode);
     setConfirmingCancel(false);
     setRoomTypeId(booking.roomTypeId);
@@ -646,51 +1003,97 @@ export function BookingDetailModal({
     setQuantity(booking.quantity);
     setSource(booking.source || "");
     setInternalNotes(booking.internalNotes);
-    setEditQuote(null);
+    setEditRoomPriceInput(String(currentUnitPrice));
+    setEditApplyGst(
+      booking.applyGst ??
+        (booking.pricingSnapshot ? booking.pricingSnapshot.gstRate > 0 : true)
+    );
+    setRecordingPayment(false);
+    setPaymentAmountInput("");
+    setPaymentMethod("Cash");
+    setPaymentNote("");
+    setPaymentKey("");
     setError(null);
     setDownloadingPdf(false);
     setPdfError(null);
-  }, [booking, initialMode]);
-
-  useEffect(() => {
-    if (
-      !currentBooking ||
-      mode !== "edit" ||
-      !roomTypeId ||
-      !checkIn ||
-      !checkOut ||
-      checkOut <= checkIn
-    ) {
-      return;
-    }
-    let active = true;
-    adminApi
-      .getBookingQuote({
-        roomTypeId,
-        tariffId: tariffId || undefined,
-        checkIn,
-        checkOut,
-        quantity,
-      })
-      .then((res) => {
-        if (active) setEditQuote(res.pricing);
-      })
-      .catch(() => {
-        if (active) setEditQuote(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [currentBooking, mode, roomTypeId, tariffId, checkIn, checkOut, quantity]);
+  }, [booking, initialMode, rooms]);
 
   useEffect(() => {
     if (!currentBooking) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) onClose();
+      if (e.key === "Escape" && !submitting && !savingPayment) onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [currentBooking, submitting, onClose]);
+  }, [currentBooking, submitting, savingPayment, onClose]);
+
+  const editRoom = rooms.find((r) => r.id === roomTypeId);
+  const editTariff = tariffId
+    ? editRoom?.tariffs?.find((t) => t.id === tariffId)
+    : undefined;
+  const editNights = Math.max(1, calculateNights(checkIn, checkOut));
+  const rawEditPrice = Number(editRoomPriceInput);
+  const hasValidEditPrice =
+    editRoomPriceInput.trim() !== "" &&
+    Number.isFinite(rawEditPrice) &&
+    rawEditPrice >= 0;
+  const effectiveEditPrice = hasValidEditPrice
+    ? fromPaise(toPaise(rawEditPrice))
+    : 0;
+
+  const editPreviewPricing = useMemo(() => {
+    if (!currentBooking || mode !== "edit" || !editRoom) return null;
+    if (editTariff) {
+      const m = editTariff.pricingMode || "package";
+      return calculateStayPricingLocal({
+        roomNightlyRate:
+          m === "addon" ? effectiveEditPrice : editRoom.displayedRate,
+        tariffNightlyRate:
+          m === "package" ? effectiveEditPrice : editTariff.nightlyRate,
+        tariffPricingMode: m,
+        nights: editNights,
+        rooms: quantity,
+        applyGst: editApplyGst,
+        planCode: editTariff.mealPlanCode,
+        planLabel: editTariff.label,
+      });
+    }
+    if (currentBooking.tariffSnapshot && roomTypeId === currentBooking.roomTypeId) {
+      const m = currentBooking.tariffSnapshot.pricingMode || "package";
+      return calculateStayPricingLocal({
+        roomNightlyRate:
+          m === "addon" ? effectiveEditPrice : editRoom.displayedRate,
+        tariffNightlyRate:
+          m === "package"
+            ? effectiveEditPrice
+            : currentBooking.tariffSnapshot.nightlyRate,
+        tariffPricingMode: m,
+        nights: editNights,
+        rooms: quantity,
+        applyGst: editApplyGst,
+        planCode: currentBooking.tariffSnapshot.mealPlanCode,
+        planLabel: currentBooking.tariffSnapshot.mealPlanLabel,
+      });
+    }
+    return calculateStayPricingLocal({
+      roomNightlyRate: effectiveEditPrice,
+      nights: editNights,
+      rooms: quantity,
+      applyGst: editApplyGst,
+      planCode: "EP",
+      planLabel: "Room Only (EP)",
+    });
+  }, [
+    currentBooking,
+    mode,
+    editRoom,
+    editTariff,
+    roomTypeId,
+    editNights,
+    quantity,
+    effectiveEditPrice,
+    editApplyGst,
+  ]);
 
   if (!currentBooking) return null;
 
@@ -704,8 +1107,22 @@ export function BookingDetailModal({
     e.preventDefault();
     if (submitting) return;
     setError(null);
-    setSubmitting(true);
 
+    if (!hasValidEditPrice) {
+      setError("Please enter a valid room price (₹0 or more).");
+      return;
+    }
+    if (
+      editPreviewPricing &&
+      toPaise(currentBooking.advancePaid) > toPaise(editPreviewPricing.total)
+    ) {
+      setError(
+        `Grand total (${formatCurrencyINR(editPreviewPricing.total)}) cannot be less than advance already paid (${formatCurrencyINR(currentBooking.advancePaid)}).`
+      );
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await adminApi.updateBooking(currentBooking.id, {
         roomTypeId,
@@ -715,6 +1132,8 @@ export function BookingDetailModal({
         quantity,
         ...(source.trim() ? { source: source.trim() } : {}),
         internalNotes,
+        customRoomPrice: effectiveEditPrice,
+        applyGst: editApplyGst,
       });
       setCurrentBooking(res.booking);
       notifyBookingsChanged();
@@ -728,6 +1147,49 @@ export function BookingDetailModal({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRecordPayment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingPayment) return;
+    setError(null);
+
+    const parsedAmount = Number(paymentAmountInput);
+    if (!paymentAmountInput.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Please enter a valid payment amount greater than ₹0.");
+      return;
+    }
+    const cleanAmount = fromPaise(toPaise(parsedAmount));
+    if (toPaise(cleanAmount) > toPaise(currentBooking.remainingBalance)) {
+      setError(
+        `Payment cannot exceed the remaining balance (${formatCurrencyINR(currentBooking.remainingBalance)}).`
+      );
+      return;
+    }
+
+    setSavingPayment(true);
+    try {
+      const res = await adminApi.recordBookingPayment(currentBooking.id, {
+        amount: cleanAmount,
+        method: paymentMethod,
+        note: paymentNote.trim(),
+        idempotencyKey: paymentKey || createRequestKey(),
+      });
+      setCurrentBooking(res.booking);
+      setRecordingPayment(false);
+      setPaymentAmountInput("");
+      setPaymentNote("");
+      notifyBookingsChanged();
+      onUpdated?.(
+        `Recorded payment of ${formatCurrencyINR(cleanAmount)} for ${res.booking.reference}.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to record payment."
+      );
+    } finally {
+      setSavingPayment(false);
     }
   };
 
@@ -778,7 +1240,9 @@ export function BookingDetailModal({
       className="modal-backdrop"
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
+        if (e.target === e.currentTarget && !submitting && !savingPayment) {
+          onClose();
+        }
       }}
     >
       <div
@@ -793,6 +1257,7 @@ export function BookingDetailModal({
               {currentBooking.reference} · {currentBooking.guestName}
             </h2>
             <BookingStatusBadge stayStatus={currentBooking.stayStatus} />
+            <PaymentStatusBadge status={currentBooking.paymentStatus} />
           </div>
           <div className="modal-head__actions">
             <button
@@ -808,7 +1273,7 @@ export function BookingDetailModal({
               type="button"
               className="modal-close-btn"
               aria-label="Close booking details"
-              disabled={submitting}
+              disabled={submitting || savingPayment}
               onClick={onClose}
             >
               <CloseIcon />
@@ -894,7 +1359,11 @@ export function BookingDetailModal({
               {currentBooking.pricingSnapshot ? (
                 <PricingBreakdownCard
                   pricing={currentBooking.pricingSnapshot}
-                  title="Saved Booking Total (Incl. GST)"
+                  title="Saved Booking Summary"
+                  advancePaid={currentBooking.advancePaid}
+                  remainingBalance={currentBooking.remainingBalance}
+                  paymentStatus={currentBooking.paymentStatus}
+                  showPaymentSummary
                 />
               ) : currentBooking.tariffSnapshot ? (
                 <div className="alert alert--info">
@@ -904,7 +1373,12 @@ export function BookingDetailModal({
                       currentBooking.tariffSnapshot.estimatedTotal
                     )}
                   </strong>{" "}
-                  ({currentBooking.tariffSnapshot.mealPlanLabel})
+                  ({currentBooking.tariffSnapshot.mealPlanLabel}) · Advance Paid:{" "}
+                  <strong>{formatCurrencyINR(currentBooking.advancePaid)}</strong>{" "}
+                  · Balance:{" "}
+                  <strong>
+                    {formatCurrencyINR(currentBooking.remainingBalance)}
+                  </strong>
                 </div>
               ) : roomType ? (
                 <div className="alert alert--info">
@@ -914,6 +1388,168 @@ export function BookingDetailModal({
                       roomType.displayedRate * nights * currentBooking.quantity
                     )}
                   </strong>
+                </div>
+              ) : null}
+
+              {currentBooking.payments && currentBooking.payments.length > 0 ? (
+                <div>
+                  <div className="record-card__k" style={{ marginBottom: 6 }}>
+                    Payment History
+                  </div>
+                  <div
+                    style={{
+                      border: "1px solid var(--border)",
+                      borderRadius: "var(--radius-sm)",
+                      padding: "8px 12px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      fontSize: "0.85rem",
+                    }}
+                  >
+                    {currentBooking.payments.map((pay) => (
+                      <div
+                        key={pay.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span>
+                          <strong>{formatCurrencyINR(pay.amount)}</strong> ·{" "}
+                          {pay.method}
+                          {pay.note ? ` (${pay.note})` : ""}
+                        </span>
+                        <span className="cell-secondary" style={{ marginTop: 0 }}>
+                          {new Date(pay.recordedAt).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {currentBooking.stayStatus !== "cancelled" &&
+              currentBooking.remainingBalance > 0 ? (
+                <div>
+                  {!recordingPayment ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        setError(null);
+                        setPaymentAmountInput(
+                          String(currentBooking.remainingBalance)
+                        );
+                        setPaymentMethod("Cash");
+                        setPaymentNote("");
+                        setPaymentKey(createRequestKey());
+                        setRecordingPayment(true);
+                      }}
+                    >
+                      Record Payment
+                    </button>
+                  ) : (
+                    <form
+                      onSubmit={handleRecordPayment}
+                      style={{
+                        border: "1px solid var(--border-strong)",
+                        borderRadius: "var(--radius-sm)",
+                        backgroundColor: "var(--bg-warm)",
+                        padding: 12,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                      noValidate
+                    >
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          fontSize: "0.875rem",
+                          color: "var(--ink-dark)",
+                        }}
+                      >
+                        Record Payment (Remaining:{" "}
+                        {formatCurrencyINR(currentBooking.remainingBalance)})
+                      </div>
+                      <div className="form-grid-2">
+                        <div className="field">
+                          <label htmlFor="pay-amount" className="field__label">
+                            Amount (₹) *
+                          </label>
+                          <input
+                            id="pay-amount"
+                            type="number"
+                            min={1}
+                            max={currentBooking.remainingBalance}
+                            step="any"
+                            className="input"
+                            value={paymentAmountInput}
+                            onChange={(e) => {
+                              setPaymentAmountInput(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="pay-method" className="field__label">
+                            Method
+                          </label>
+                          <select
+                            id="pay-method"
+                            className="select"
+                            value={paymentMethod}
+                            onChange={(e) => setPaymentMethod(e.target.value)}
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Card">Card</option>
+                            <option value="Bank Transfer">Bank Transfer</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="pay-note" className="field__label">
+                          Payment Note (optional)
+                        </label>
+                        <input
+                          id="pay-note"
+                          type="text"
+                          className="input"
+                          maxLength={300}
+                          placeholder="Receipt ref or desk note"
+                          value={paymentNote}
+                          onChange={(e) => setPaymentNote(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingPayment}
+                        >
+                          {savingPayment ? "Saving..." : "Save Payment"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={savingPayment}
+                          onClick={() => setRecordingPayment(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               ) : null}
 
@@ -978,9 +1614,9 @@ export function BookingDetailModal({
 
             <div className="modal-foot">
               {currentBooking.isEditable &&
-                currentBooking.stayStatus !== "departured" &&
-                currentBooking.stayStatus !== "cancelled" &&
-                !confirmingCancel ? (
+              currentBooking.stayStatus !== "departured" &&
+              currentBooking.stayStatus !== "cancelled" &&
+              !confirmingCancel ? (
                 <>
                   <button
                     type="button"
@@ -997,7 +1633,7 @@ export function BookingDetailModal({
                       setMode("edit");
                     }}
                   >
-                    Edit Dates
+                    Edit Booking
                   </button>
                 </>
               ) : (
@@ -1069,8 +1705,11 @@ export function BookingDetailModal({
                   className="select"
                   value={roomTypeId}
                   onChange={(e) => {
-                    setRoomTypeId(e.target.value);
+                    const nextRoomId = e.target.value;
+                    setRoomTypeId(nextRoomId);
                     setTariffId("");
+                    const nextRoom = rooms.find((r) => r.id === nextRoomId);
+                    setEditRoomPriceInput(String(nextRoom?.displayedRate ?? 0));
                     setError(null);
                   }}
                 >
@@ -1127,7 +1766,18 @@ export function BookingDetailModal({
                   className="select"
                   value={tariffId}
                   onChange={(e) => {
-                    setTariffId(e.target.value);
+                    const nextTariff = e.target.value;
+                    setTariffId(nextTariff);
+                    const nextRate = resolveDefaultRoomRate({
+                      room: editRoom,
+                      tariffId: nextTariff,
+                      quotedSnapshot:
+                        !nextTariff &&
+                        roomTypeId === currentBooking.roomTypeId
+                          ? currentBooking.tariffSnapshot
+                          : undefined,
+                    });
+                    setEditRoomPriceInput(String(nextRate));
                     setError(null);
                   }}
                 >
@@ -1146,7 +1796,9 @@ export function BookingDetailModal({
                   ).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label} —{" "}
-                      {formatCurrencyINR(t.pricing?.perNightTotal ?? t.nightlyRate)}
+                      {formatCurrencyINR(
+                        t.pricing?.perNightTotal ?? t.nightlyRate
+                      )}
                       /night (Incl. GST)
                     </option>
                   ))}
@@ -1154,15 +1806,67 @@ export function BookingDetailModal({
               </div>
             </div>
 
-            {editQuote &&
-            (tariffId ||
-              roomTypeId !== currentBooking.roomTypeId ||
-              checkIn !== currentBooking.checkIn ||
-              checkOut !== currentBooking.checkOut ||
-              quantity !== currentBooking.quantity) ? (
+            <div className="form-grid-2" style={{ alignItems: "center" }}>
+              <div className="field">
+                <label htmlFor="edit-room-price" className="field__label">
+                  Room Price (₹ / night) *
+                </label>
+                <input
+                  id="edit-room-price"
+                  type="number"
+                  min={0}
+                  step="any"
+                  className="input"
+                  value={editRoomPriceInput}
+                  onChange={(e) => {
+                    setEditRoomPriceInput(e.target.value);
+                    setError(null);
+                  }}
+                  required
+                />
+              </div>
+
+              <div className="field" style={{ paddingTop: 18 }}>
+                <label
+                  htmlFor="edit-apply-gst"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    cursor: "pointer",
+                    fontWeight: 600,
+                    color: "var(--ink-dark)",
+                    fontSize: "0.9rem",
+                  }}
+                >
+                  <input
+                    id="edit-apply-gst"
+                    type="checkbox"
+                    checked={editApplyGst}
+                    onChange={(e) => {
+                      setEditApplyGst(e.target.checked);
+                      setError(null);
+                    }}
+                  />
+                  <span>Apply GST</span>
+                </label>
+              </div>
+            </div>
+
+            {editPreviewPricing ? (
               <PricingBreakdownCard
-                pricing={editQuote}
-                title="Updated Price Breakdown"
+                pricing={editPreviewPricing}
+                title="Updated Booking Summary"
+                advancePaid={currentBooking.advancePaid}
+                remainingBalance={calculateRemainingBalance(
+                  editPreviewPricing.total,
+                  currentBooking.advancePaid
+                )}
+                paymentStatus={derivePaymentStatus(
+                  editPreviewPricing.total,
+                  currentBooking.advancePaid
+                )}
+                showPaymentSummary
               />
             ) : null}
 
@@ -1196,6 +1900,12 @@ export function BookingDetailModal({
                 className="btn btn-outline"
                 disabled={submitting}
                 onClick={() => {
+                  const unitPrice =
+                    currentBooking.customPrice ??
+                    currentBooking.pricingSnapshot?.perNightRoomCharge ??
+                    currentBooking.tariffSnapshot?.nightlyRate ??
+                    roomType?.displayedRate ??
+                    0;
                   setError(null);
                   setRoomTypeId(currentBooking.roomTypeId);
                   setTariffId("");
@@ -1204,7 +1914,8 @@ export function BookingDetailModal({
                   setQuantity(currentBooking.quantity);
                   setSource(currentBooking.source || "");
                   setInternalNotes(currentBooking.internalNotes);
-                  setEditQuote(null);
+                  setEditRoomPriceInput(String(unitPrice));
+                  setEditApplyGst(currentBooking.applyGst);
                   setMode("view");
                 }}
               >
